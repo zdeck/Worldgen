@@ -16,7 +16,12 @@ using namespace crease;
 using namespace crease::scene;
 
 constexpr int kSamples = 129;
-constexpr float kIslandRadius = 48.0f;
+
+struct IslandSettings {
+    float landmassSize = 0.78f;
+    float mountainStrength = 8.0f;
+    float surfaceRoughness = 1.0f;
+};
 
 std::uint32_t mixBits(std::uint32_t x) {
     x ^= x >> 16;
@@ -59,7 +64,7 @@ float fractalNoise(float x, float z, std::uint32_t seed) {
     return sum / total;
 }
 
-world::Heightmap makeIsland(std::uint32_t seed) {
+world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) {
     world::Heightmap map(kSamples, kSamples, 1.0f);
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
 
@@ -75,7 +80,8 @@ world::Heightmap makeIsland(std::uint32_t seed) {
             const float dz = nz + warpZ;
             const float angle = std::atan2(dz, dx);
             const float radial = std::sqrt(dx * dx + dz * dz);
-            const float coastline = 0.78f + 0.10f * std::sin(angle * 3.0f + 0.7f) +
+            const float coastline = settings.landmassSize +
+                                    0.10f * std::sin(angle * 3.0f + 0.7f) +
                                     0.055f * std::sin(angle * 7.0f - 1.1f);
             const float edge = std::clamp((coastline - radial) / 0.22f, 0.0f, 1.0f);
             const float mask = smooth(edge);
@@ -83,7 +89,8 @@ world::Heightmap makeIsland(std::uint32_t seed) {
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
             const float ridges = 1.0f - std::abs(fractalNoise(nx * 3.2f + 13.0f, nz * 3.2f, seed + 97u));
             const float elevation = mask * std::max(0.0f, 1.5f + broad * 5.5f +
-                                                           ridges * 8.0f + detail * 1.4f);
+                                                           ridges * settings.mountainStrength +
+                                                           detail * (1.4f * settings.surfaceRoughness));
             map.setSample(x, z, elevation);
         }
     }
@@ -102,7 +109,7 @@ protected:
 
         Entity terrain = m_scene.createEntity("Generated Island");
         auto& terrainData = terrain.add<TerrainComponent>();
-        terrainData.heightmap = makeIsland(m_seed);
+        terrainData.heightmap = makeIsland(m_seed, m_settings);
         terrainData.texture = "white";
         terrainData.uvScale = 0.04f;
 
@@ -156,7 +163,7 @@ protected:
 
     void onImGui() override {
         ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(336.0f, 438.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(352.0f, 548.0f), ImGuiCond_Always);
         ImGui::Begin("WORLDGEN", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
 
@@ -182,6 +189,23 @@ protected:
         ImGui::Text("GENERATION");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputScalar("Seed##world_seed", ImGuiDataType_U32, &m_seed);
+        ImGui::Spacing();
+        ImGui::Text("LANDMASS SIZE");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.62f, 0.92f, "%.2f");
+        ImGui::TextDisabled("Controls the island's overall footprint");
+
+        ImGui::Text("MOUNTAIN STRENGTH");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##mountain_strength", &m_settings.mountainStrength, 2.0f, 16.0f, "%.1f");
+        ImGui::TextDisabled("Controls the height of major ridges");
+
+        ImGui::Text("SURFACE ROUGHNESS");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##surface_roughness", &m_settings.surfaceRoughness, 0.25f, 2.5f, "%.2f");
+        ImGui::TextDisabled("Controls smaller terrain variation");
+
+        ImGui::Spacing();
         if (ImGui::Button("Generate new island", ImVec2(-1.0f, 38.0f))) regenerate(false);
         ImGui::TextDisabled("R  /  Generate a new island");
 
@@ -260,7 +284,7 @@ private:
         if (advanceSeed) ++m_seed;
         Entity terrain = m_scene.findByName("Generated Island");
         if (terrain.valid() && terrain.has<TerrainComponent>())
-            terrain.get<TerrainComponent>().heightmap = makeIsland(m_seed);
+            terrain.get<TerrainComponent>().heightmap = makeIsland(m_seed, m_settings);
     }
 
     renderer::AssetLibrary m_assets;
@@ -270,6 +294,7 @@ private:
     Camera m_camera;
     glm::vec3 m_target{0.0f};
     std::uint32_t m_seed = 42;
+    IslandSettings m_settings{};
 };
 
 } // namespace
