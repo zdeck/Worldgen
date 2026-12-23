@@ -96,6 +96,7 @@ public:
 
 protected:
     void onStart() override {
+        configureImGuiStyle();
         m_assets.init(WORLDGEN_CREASE_ASSET_DIR);
         m_frame.init(device(), m_shaders, std::filesystem::path(WORLDGEN_CREASE_ASSET_DIR) / "shaders");
 
@@ -154,19 +155,101 @@ protected:
     }
 
     void onImGui() override {
-        ImGui::Begin("Worldgen");
-        ImGui::Text("Procedural island prototype");
-        ImGui::Text("Seed: %u", m_seed);
-        ImGui::Text("Resolution: %d x %d", kSamples, kSamples);
-        ImGui::Text("Pan: middle mouse or WASD");
-        ImGui::Text("Zoom: mouse wheel");
-        ImGui::Text("Regenerate: R");
-        ImGui::SliderFloat("Zoom", &m_camera.projection.orthoHeight, 18.0f, 260.0f, "%.1f m");
-        if (ImGui::Button("Regenerate island")) regenerate();
+        ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(336.0f, 438.0f), ImGuiCond_Always);
+        ImGui::Begin("WORLDGEN", nullptr,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+
+        ImGui::TextColored(ImVec4(0.70f, 0.52f, 0.93f, 1.0f), "ISLAND GENERATOR");
+        ImGui::TextDisabled("PROCEDURAL WORLD LAB");
+        ImGui::Spacing();
+        ImGui::Separator();
+
+        ImGui::Text("CURRENT WORLD");
+        ImGui::BeginChild("world_summary", ImVec2(0.0f, 78.0f), true);
+        ImGui::Text("Seed");
+        ImGui::SameLine(92.0f);
+        ImGui::TextColored(ImVec4(0.96f, 0.80f, 0.42f, 1.0f), "%u", m_seed);
+        ImGui::Text("Heightmap");
+        ImGui::SameLine(92.0f);
+        ImGui::Text("%d x %d", kSamples, kSamples);
+        ImGui::Text("Terrain");
+        ImGui::SameLine(92.0f);
+        ImGui::Text("Procedural island");
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+        ImGui::Text("GENERATION");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputScalar("Seed##world_seed", ImGuiDataType_U32, &m_seed);
+        if (ImGui::Button("Generate new island", ImVec2(-1.0f, 38.0f))) regenerate();
+        ImGui::TextDisabled("R  /  Generate a new island");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Text("VIEW");
+        ImGui::Text("Orthographic zoom");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##zoom", &m_camera.projection.orthoHeight, 18.0f, 260.0f, "%.1f m");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Text("NAVIGATION");
+        ImGui::BulletText("Middle mouse  -  pan");
+        ImGui::BulletText("W A S D / arrows  -  move");
+        ImGui::BulletText("Mouse wheel  -  zoom");
+
         ImGui::End();
     }
 
 private:
+    static void configureImGuiStyle() {
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.WindowPadding = ImVec2(16.0f, 14.0f);
+        style.FramePadding = ImVec2(10.0f, 7.0f);
+        style.ItemSpacing = ImVec2(9.0f, 9.0f);
+        style.WindowRounding = 7.0f;
+        style.ChildRounding = 5.0f;
+        style.FrameRounding = 4.0f;
+        style.PopupRounding = 5.0f;
+        style.ScrollbarRounding = 5.0f;
+        style.GrabRounding = 4.0f;
+        style.WindowBorderSize = 1.0f;
+        style.FrameBorderSize = 1.0f;
+
+        ImVec4* c = style.Colors;
+        c[ImGuiCol_Text] = ImVec4(0.13f, 0.10f, 0.11f, 1.00f);
+        c[ImGuiCol_TextDisabled] = ImVec4(0.43f, 0.39f, 0.36f, 1.00f);
+        c[ImGuiCol_WindowBg] = ImVec4(0.84f, 0.73f, 0.57f, 0.97f);
+        c[ImGuiCol_ChildBg] = ImVec4(0.96f, 0.93f, 0.86f, 1.00f);
+        c[ImGuiCol_PopupBg] = ImVec4(0.96f, 0.93f, 0.86f, 1.00f);
+        c[ImGuiCol_Border] = ImVec4(0.20f, 0.15f, 0.15f, 1.00f);
+        c[ImGuiCol_FrameBg] = ImVec4(0.98f, 0.96f, 0.91f, 1.00f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.91f, 0.85f, 0.76f, 1.00f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.87f, 0.79f, 0.68f, 1.00f);
+        c[ImGuiCol_TitleBg] = ImVec4(0.22f, 0.16f, 0.16f, 1.00f);
+        c[ImGuiCol_TitleBgActive] = ImVec4(0.28f, 0.20f, 0.19f, 1.00f);
+        c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.22f, 0.16f, 0.16f, 0.90f);
+        c[ImGuiCol_MenuBarBg] = ImVec4(0.77f, 0.65f, 0.49f, 1.00f);
+        c[ImGuiCol_ScrollbarBg] = ImVec4(0.76f, 0.66f, 0.53f, 1.00f);
+        c[ImGuiCol_ScrollbarGrab] = ImVec4(0.47f, 0.37f, 0.31f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.57f, 0.43f, 0.36f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.42f, 0.29f, 0.27f, 1.00f);
+        c[ImGuiCol_CheckMark] = ImVec4(0.39f, 0.27f, 0.55f, 1.00f);
+        c[ImGuiCol_SliderGrab] = ImVec4(0.58f, 0.42f, 0.76f, 1.00f);
+        c[ImGuiCol_SliderGrabActive] = ImVec4(0.44f, 0.30f, 0.62f, 1.00f);
+        c[ImGuiCol_Button] = ImVec4(0.70f, 0.52f, 0.87f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.77f, 0.62f, 0.91f, 1.00f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.60f, 0.43f, 0.77f, 1.00f);
+        c[ImGuiCol_Header] = ImVec4(0.85f, 0.78f, 0.69f, 1.00f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.91f, 0.85f, 0.77f, 1.00f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.78f, 0.68f, 0.58f, 1.00f);
+        c[ImGuiCol_Separator] = ImVec4(0.38f, 0.29f, 0.26f, 0.75f);
+        c[ImGuiCol_ResizeGrip] = ImVec4(0.58f, 0.42f, 0.76f, 0.35f);
+        c[ImGuiCol_ResizeGripHovered] = ImVec4(0.58f, 0.42f, 0.76f, 0.75f);
+        c[ImGuiCol_ResizeGripActive] = ImVec4(0.44f, 0.30f, 0.62f, 1.00f);
+    }
+
     void setCameraPosition() {
         const glm::vec3 offset(78.0f, 88.0f, 78.0f);
         m_camera.transform.position = m_target + offset;
