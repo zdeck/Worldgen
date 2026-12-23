@@ -93,31 +93,120 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
 
-            // A seeded, gently meandering mountain spine creates connected ranges
-            // rather than isolated noise peaks scattered across the island.
-            const float rangeAngle = lattice(7, 11, seed) * 1.15f;
-            const float along = dx * std::cos(rangeAngle) + dz * std::sin(rangeAngle);
-            const float across = -dx * std::sin(rangeAngle) + dz * std::cos(rangeAngle);
-            const float rangeCenter = 0.19f * std::sin(along * 5.0f + static_cast<float>(seed % 97u)) +
-                                      fractalNoise(along * 3.0f + 8.0f, 2.0f, seed + 97u) * 0.075f;
-            const float rangeDistance = std::abs(across - rangeCenter);
+            // Build a seed-specific geological structure from independent features.
+            // The island no longer inherits one fixed central ridge with parallel copies.
+            const auto random01 = [seed](std::uint32_t salt) {
+                return static_cast<float>(mixBits(seed ^ salt) & 0x00ffffffu) / 16777215.0f;
+            };
+            struct RangeFeature {
+                float angle, centerX, centerZ, length, width, strength, curve, phase;
+            };
+            struct MassifFeature {
+                float centerX, centerZ, radiusX, radiusZ, angle, strength;
+            };
+            struct ConeFeature {
+                float centerX, centerZ, radius, strength;
+            };
 
-            // Broad foothills transition into a narrow high ridge, with weaker
-            // parallel uplifts adding secondary high ground and varied silhouettes.
-            const float foothills = std::exp(-(rangeDistance * rangeDistance) / (2.0f * 0.34f * 0.34f));
-            const float mainRidge = std::exp(-(rangeDistance * rangeDistance) / (2.0f * 0.115f * 0.115f));
-            const float sideDistance = std::min(std::abs(across - rangeCenter - 0.34f),
-                                                std::abs(across - rangeCenter + 0.34f));
-            const float sideRidges = std::exp(-(sideDistance * sideDistance) / (2.0f * 0.10f * 0.10f));
+            const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
+            const int rangeCount = 1 + static_cast<int>(geology % 4u);
+            const int massifCount = 1 + static_cast<int>((geology >> 5) % 3u);
+            const int coneCount = static_cast<int>((geology >> 11) % 3u);
+            std::vector<RangeFeature> ranges;
+            std::vector<MassifFeature> massifs;
+            std::vector<ConeFeature> cones;
+            ranges.reserve(static_cast<std::size_t>(rangeCount));
+            massifs.reserve(static_cast<std::size_t>(massifCount));
+            cones.reserve(static_cast<std::size_t>(coneCount));
 
-            // Broad elevation variation defines lowlands and upland regions;
-            // the ridge fields then lift the mountainous interior above them.
-            const float lowland = 1.1f + broad * 2.1f;
+            for (int i = 0; i < rangeCount; ++i) {
+                const std::uint32_t salt = 0x9e3779b9u * static_cast<std::uint32_t>(i + 1);
+                ranges.push_back({
+                    random01(salt + 1u) * 3.14159265f,
+                    (random01(salt + 2u) - 0.5f) * 0.34f,
+                    (random01(salt + 3u) - 0.5f) * 0.34f,
+                    0.34f + random01(salt + 4u) * 0.38f,
+                    0.045f + random01(salt + 5u) * 0.075f,
+                    0.42f + random01(salt + 6u) * 0.48f,
+                    0.025f + random01(salt + 7u) * 0.075f,
+                    random01(salt + 8u) * 6.2831853f
+                });
+            }
+            for (int i = 0; i < massifCount; ++i) {
+                const std::uint32_t salt = 0x85ebca6bu * static_cast<std::uint32_t>(i + 1);
+                massifs.push_back({
+                    (random01(salt + 21u) - 0.5f) * 0.68f,
+                    (random01(salt + 22u) - 0.5f) * 0.68f,
+                    0.12f + random01(salt + 23u) * 0.19f,
+                    0.10f + random01(salt + 24u) * 0.18f,
+                    random01(salt + 25u) * 6.2831853f,
+                    0.22f + random01(salt + 26u) * 0.48f
+                });
+            }
+            for (int i = 0; i < coneCount; ++i) {
+                const std::uint32_t salt = 0xc2b2ae35u * static_cast<std::uint32_t>(i + 1);
+                cones.push_back({
+                    (random01(salt + 41u) - 0.5f) * 0.78f,
+                    (random01(salt + 42u) - 0.5f) * 0.78f,
+                    0.055f + random01(salt + 43u) * 0.075f,
+                    0.55f + random01(salt + 44u) * 0.75f
+                });
+            }
+
+            float rangeField = 0.0f;
+            for (const auto& range : ranges) {
+                const float rx = dx - range.centerX;
+                const float rz = dz - range.centerZ;
+                const float along = rx * std::cos(range.angle) + rz * std::sin(range.angle);
+                const float across = -rx * std::sin(range.angle) + rz * std::cos(range.angle);
+                const float meander = range.curve * std::sin(along * 8.0f + range.phase);
+                const float lateral = across - meander;
+                const float crossSection = std::exp(-(lateral * lateral) /
+                                                    (2.0f * range.width * range.width));
+                const float endTaper = std::exp(-std::pow(std::abs(along) / range.length, 4.0f));
+                rangeField += range.strength * crossSection * endTaper;
+            }
+
+            float massifField = 0.0f;
+            for (const auto& massif : massifs) {
+                const float rx = dx - massif.centerX;
+                const float rz = dz - massif.centerZ;
+                const float along = rx * std::cos(massif.angle) + rz * std::sin(massif.angle);
+                const float across = -rx * std::sin(massif.angle) + rz * std::cos(massif.angle);
+                const float normalized = (along * along) / (massif.radiusX * massif.radiusX) +
+                                         (across * across) / (massif.radiusZ * massif.radiusZ);
+                massifField += massif.strength * std::exp(-1.5f * normalized);
+            }
+
+            float volcanicField = 0.0f;
+            for (const auto& cone : cones) {
+                const float rx = dx - cone.centerX;
+                const float rz = dz - cone.centerZ;
+                const float radius = std::sqrt(rx * rx + rz * rz);
+                const float coneShape = std::max(0.0f, 1.0f - radius / cone.radius);
+                const float crater = std::exp(-(radius * radius) /
+                                              (2.0f * 0.018f * 0.018f));
+                volcanicField += cone.strength * (coneShape * coneShape - 0.16f * crater);
+            }
+
+            // Broad, shallow depressions create interior lowlands between uplifts.
+            float basinField = 0.0f;
+            const int basinCount = 1 + static_cast<int>((geology >> 17) % 2u);
+            for (int i = 0; i < basinCount; ++i) {
+                const std::uint32_t salt = 0x27d4eb2du * static_cast<std::uint32_t>(i + 1);
+                const float bx = (random01(salt + 61u) - 0.5f) * 0.48f;
+                const float bz = (random01(salt + 62u) - 0.5f) * 0.48f;
+                const float radius = 0.18f + random01(salt + 63u) * 0.16f;
+                const float distance = (dx - bx) * (dx - bx) + (dz - bz) * (dz - bz);
+                basinField += (0.35f + random01(salt + 64u) * 0.55f) *
+                              std::exp(-distance / (2.0f * radius * radius));
+            }
+
+            const float lowland = std::max(0.15f, 1.25f + broad * 1.8f -
+                                                       basinField + detail * (0.55f * settings.surfaceRoughness));
+            const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
             const float elevation = mask * std::max(0.0f, lowland +
-                                                           foothills * 2.4f +
-                                                           mainRidge * settings.mountainStrength +
-                                                           sideRidges * settings.mountainStrength * 0.28f +
-                                                           detail * (1.1f * settings.surfaceRoughness));
+                geologicalRelief * settings.mountainStrength);
             map.setSample(x, z, elevation);
             heights[static_cast<std::size_t>(z * kSamples + x)] = elevation;
         }
@@ -353,7 +442,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.5", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.6", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
