@@ -466,8 +466,10 @@ private:
     void regenerate(bool advanceSeed = true) {
         if (advanceSeed) ++m_seed;
         Entity terrain = m_scene.findByName("Generated Island");
-        if (terrain.valid() && terrain.has<TerrainComponent>())
-            auto& terrainData = terrain.get<TerrainComponent>();
+        if (!terrain.valid() || !terrain.has<TerrainComponent>())
+            return;
+
+        auto& terrainData = terrain.get<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
