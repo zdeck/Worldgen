@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.14.0 — climate-driven biome classification
+## Current version: 0.15.0 — multi-scale coastal morphology
 
 - Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Adds a prevailing-wind moisture transport diagnostic. Air parcels trace upwind toward each land sample, ocean crossings replenish humidity, rising terrain produces orographic precipitation, and lee-side air loses moisture.
@@ -13,6 +13,8 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 - Adds a biome diagnostic layer derived from the temperature, relative rainfall, and elevation fields.
 - Classifies tropical rainforest, tropical seasonal, hot desert, temperate forest, temperate grassland, dry shrubland, boreal forest, tundra, and alpine terrain.
 - Biome output is categorical and diagnostic only; no vegetation geometry or game-specific ecology is generated.
+
+- Adds seed-specific, seamless multi-scale shoreline variation. Broad coastal lobes form bays and headlands, with finer coves and points layered on top; each island receives an independent coastline pattern.
 
 ## Earlier geography foundations
 
@@ -84,17 +86,16 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 Worldgen is separate from Caravel and from Crease's water-rendering work. Generated geography is intended to become independent data layers (elevation, bathymetry, land/water mask, drainage, climate and biome data) with a game-neutral export format.
 
-Planned progression:
+Remaining progression:
 
-1. Continue improving archipelago placement and island-scale geological variation.
-2. Calibrate ocean bathymetry, continental shelves and coastal gradients.
-3. Expand watershed delineation, stream ordering and erosion beyond the current prototype flow field.
-4. Add tectonic and climate systems.
-5. Establish stable import/export and automated generation tests.
+1. Refine hydrology and climate behaviour, including ocean moisture replenishment and river source/mouth consistency.
+2. Refine biome transitions and classification boundaries using the existing climate fields.
+3. Establish a documented, game-neutral export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
+4. Add deterministic multi-seed validation and export/import integrity tests.
 
 ## Current limitations
 
 - Bathymetry and flow accumulation are separate diagnostic data layers; neither is yet part of a stable exported format. Bathymetry remains a first-pass depth field, not a physically simulated seafloor.
-- Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; settlement-friendly coastal gradients and sea-level distribution still need calibration.
+- Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; coastal shape now has multi-scale variation, but shoreline resolution remains limited by the 32 m source heightmap spacing.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
