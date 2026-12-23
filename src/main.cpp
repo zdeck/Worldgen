@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <queue>
@@ -260,10 +261,10 @@ void applyDrainageErosion(world::Heightmap& map) {
         float totalWeight = 0.0f;
         float weights[8]{};
         std::size_t receivers[8]{};
-        int receiverCount = 0;
         int slot = 0;
         for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
             if (ox == 0 && oz == 0) continue;
+            const int currentSlot = slot++;
             const int nx = x + ox, nz = z + oz;
             if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
             const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
@@ -271,21 +272,19 @@ void applyDrainageErosion(world::Heightmap& map) {
             const float slope = (conditioned[index] - conditioned[neighbor]) / distance;
             if (slope > 0.0f) {
                 const float weight = std::pow(slope, kFlowExponent);
-                weights[slot] = weight;
-                receivers[slot] = neighbor;
+                weights[currentSlot] = weight;
+                receivers[currentSlot] = neighbor;
                 totalWeight += weight;
                 localSlope[index] = std::max(localSlope[index], slope);
-                ++receiverCount;
             }
-            ++slot;
         }
         if (totalWeight <= 0.0f) continue;
         slot = 0;
         for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
             if (ox == 0 && oz == 0) continue;
-            if (weights[slot] > 0.0f)
-                flow[receivers[slot]] += flow[index] * (weights[slot] / totalWeight);
-            ++slot;
+            const int currentSlot = slot++;
+            if (weights[currentSlot] > 0.0f)
+                flow[receivers[currentSlot]] += flow[index] * (weights[currentSlot] / totalWeight);
         }
     }
 
