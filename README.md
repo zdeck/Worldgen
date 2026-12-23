@@ -2,15 +2,16 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current milestone: 0.8 — scale and navigation
+## Current milestone: 0.9 — settlement-scale geography
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
 - Slope/elevation diagnostic coloring.
-- Orthographic camera with orbit, pan and zoom, plus a live metre scale bar.
-- Explicit 128 × 128 m map dimensions in the world summary.
+- Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
+- 4,096 × 4,096 m map dimensions (4.096 km per side), with 32 m sample spacing.
+- Elevation and erosion thresholds scaled consistently with the larger horizontal world units.
 - Enlarged satellite islands with spacing tuned to keep them distinct.
 
 The terrain generator is code-first: island placement and geological features are generated from the seed rather than selected from hand-authored maps.
@@ -76,6 +77,6 @@ Planned progression:
 ## Current limitations
 
 - The viewer currently renders a heightfield archipelago; ocean bathymetry is not yet represented as a separate data layer.
-- Island elevations are not yet calibrated against a settlement-friendly sea-level distribution.
+- Island elevations are a first-pass kilometre-scale model; settlement-friendly coastal gradients and sea-level distribution still need calibration.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
