@@ -732,8 +732,10 @@ protected:
         terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * kWorldMetersPerSample);
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
-        m_flowAccumulation = computeFlowField(terrainData.heightmap).accumulation;
+        const auto flowField = computeFlowField(terrainData.heightmap);
+        m_flowAccumulation = flowField.accumulation;
         m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
+        m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_slopeTexture = m_assets.addTexture(
