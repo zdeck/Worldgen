@@ -141,7 +141,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 Worldgen is separate from Caravel and from Crease's water-rendering work. Generated geography is intended to become independent data layers (elevation, bathymetry, land/water mask, drainage, climate and biome data) with a game-neutral export format.
 
-The original implementation roadmap is complete. Worldgen 1.0 passed the local Windows build, multi-seed determinism suite, and geography export integrity checks. Version 1.1.0 reduced repeated diagnostic texture work and moved invariant basin setup out of the per-sample generation loop. Version 1.2.0 caches biome diagnostic samples and reuses derived geography fields during export; generated terrain formulas and exported geography semantics remain unchanged.
+The original implementation roadmap is complete. Worldgen 1.0 passed the local Windows build, multi-seed determinism suite, and geography export integrity checks. Version 1.1.0 reduced repeated diagnostic texture work and moved invariant basin setup out of the per-sample generation loop. Version 1.2.0 caches biome diagnostic samples and reuses derived geography fields during export. Version 1.3.0 added staged-generation safeguards, export overwrite confirmation and a resizable panel. Version 1.4.0 adds deterministic archipelago layouts and D8-driven river-valley shaping while retaining the balanced layout as the default.
 
 ## Current limitations
 
