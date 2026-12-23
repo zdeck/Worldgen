@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <format>
 #include <memory>
+#include <numeric>
+#include <vector>
 
 #include <imgui.h>
 
@@ -116,12 +118,101 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             map.setSample(x, z, elevation);
         }
     }
+
+    // Thermal relaxation moves material from steep cells into their lowest
+    // neighboring cells, softening harsh voxel-like slopes without flattening
+    // the island's large-scale forms.
+    std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples));
+    std::vector<float> relaxed(heights.size());
+    for (int z = 0; z < kSamples; ++z)
+        for (int x = 0; x < kSamples; ++x)
+            heights[static_cast<std::size_t>(z * kSamples + x)] = map.getSample(x, z);
+
+    constexpr int kThermalPasses = 5;
+    constexpr float kTalus = 0.85f;
+    constexpr float kTransfer = 0.16f;
+    for (int pass = 0; pass < kThermalPasses; ++pass) {
+        relaxed = heights;
+        for (int z = 1; z < kSamples - 1; ++z) {
+            for (int x = 1; x < kSamples - 1; ++x) {
+                const auto index = static_cast<std::size_t>(z * kSamples + x);
+                const float current = heights[index];
+                if (current <= 0.35f) continue;
+
+                int lowestX = x;
+                int lowestZ = z;
+                float lowest = current;
+                for (int oz = -1; oz <= 1; ++oz) {
+                    for (int ox = -1; ox <= 1; ++ox) {
+                        if (ox == 0 && oz == 0) continue;
+                        const float neighbor = heights[static_cast<std::size_t>((z + oz) * kSamples + x + ox)];
+                        if (neighbor < lowest) {
+                            lowest = neighbor;
+                            lowestX = x + ox;
+                            lowestZ = z + oz;
+                        }
+                    }
+                }
+
+                const float excess = current - lowest - kTalus;
+                if (excess > 0.0f) {
+                    const float moved = excess * kTransfer;
+                    relaxed[index] -= moved;
+                    relaxed[static_cast<std::size_t>(lowestZ * kSamples + lowestX)] += moved;
+                }
+            }
+        }
+        heights.swap(relaxed);
+    }
+
+    // Route runoff downhill in descending elevation order. Accumulated flow
+    // identifies persistent drainage corridors; carve only the larger streams.
+    std::vector<std::size_t> order(heights.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&heights](std::size_t a, std::size_t b) {
+        return heights[a] > heights[b];
+    });
+
+    std::vector<float> flow(heights.size(), 1.0f);
+    std::vector<std::size_t> downstream(heights.size(), heights.size());
+    for (const std::size_t index : order) {
+        const int x = static_cast<int>(index % kSamples);
+        const int z = static_cast<int>(index / kSamples);
+        if (heights[index] <= 0.35f) continue;
+
+        float lowest = heights[index];
+        for (int oz = -1; oz <= 1; ++oz) {
+            for (int ox = -1; ox <= 1; ++ox) {
+                if (ox == 0 && oz == 0) continue;
+                const int nx = x + ox;
+                const int nz = z + oz;
+                if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
+                const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
+                if (heights[neighbor] < lowest) {
+                    lowest = heights[neighbor];
+                    downstream[index] = neighbor;
+                }
+            }
+        }
+        if (downstream[index] < heights.size())
+            flow[downstream[index]] += flow[index];
+    }
+
+    for (std::size_t index = 0; index < heights.size(); ++index) {
+        if (heights[index] <= 0.35f || flow[index] < 18.0f) continue;
+        const float channel = std::clamp((std::log(flow[index]) - std::log(18.0f)) * 0.20f, 0.0f, 0.75f);
+        heights[index] = std::max(0.35f, heights[index] - channel);
+    }
+
+    for (int z = 0; z < kSamples; ++z)
+        for (int x = 0; x < kSamples; ++x)
+            map.setSample(x, z, heights[static_cast<std::size_t>(z * kSamples + x)]);
     return map;
 }
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.3", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.4", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
