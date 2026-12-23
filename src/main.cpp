@@ -285,18 +285,18 @@ void applyThermalErosion(world::Heightmap& map) {
     writeHeights(map, relaxed);
 }
 
-// Condition the surface, route convergent/divergent flow, then apply one
-// discharge- and slope-dependent incision pass per click.
-void applyDrainageErosion(world::Heightmap& map) {
-    auto heights = readHeights(map);
+struct FlowField {
+    std::vector<float> accumulation;
+    std::vector<float> localSlope;
+    std::vector<std::uint8_t> ocean;
+};
+
+FlowField computeFlowField(const world::Heightmap& map) {
+    const auto heights = readHeights(map);
     const std::size_t count = heights.size();
     constexpr float kSeaLevel = 0.35f * kElevationScale;
     constexpr float kFlatEpsilon = 0.0001f;
     constexpr float kFlowExponent = 2.0f;
-    constexpr float kChannelThreshold = 18.0f;
-
-    // Identify ocean cells connected to the map boundary. Interior basins are
-    // deliberately excluded so Priority-Flood can fill them to their spillway.
     std::vector<std::uint8_t> ocean(count, 0);
     std::vector<std::size_t> floodQueue;
     floodQueue.reserve(count);
@@ -327,8 +327,6 @@ void applyDrainageErosion(world::Heightmap& map) {
         }
     }
 
-    // Priority-Flood raises enclosed pits only as much as needed to connect
-    // them to an outlet, while preserving the original terrain for incision.
     auto conditioned = heights;
     using FloodNode = std::pair<float, std::size_t>;
     std::priority_queue<FloodNode, std::vector<FloodNode>, std::greater<FloodNode>> open;
@@ -359,8 +357,6 @@ void applyDrainageErosion(world::Heightmap& map) {
         }
     }
 
-    // Process high to low so every cell contributes its runoff before its
-    // receivers are visited. Slope-weighted MFD avoids D8's grid-aligned lines.
     std::vector<std::size_t> order(count);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&conditioned](std::size_t a, std::size_t b) {
@@ -401,15 +397,21 @@ void applyDrainageErosion(world::Heightmap& map) {
                 flow[receivers[currentSlot]] += flow[index] * (weights[currentSlot] / totalWeight);
         }
     }
+    return {std::move(flow), std::move(localSlope), std::move(ocean)};
+}
 
-    // Stream-power-inspired incision: larger catchments and steeper channels
-    // cut more, but each click remains a small, bounded terrain modification.
-    for (std::size_t index = 0; index < count; ++index) {
-        if (ocean[index] || heights[index] <= kSeaLevel || flow[index] < kChannelThreshold)
+void applyDrainageErosion(world::Heightmap& map) {
+    auto heights = readHeights(map);
+    const auto flowField = computeFlowField(map);
+    constexpr float kSeaLevel = 0.35f * kElevationScale;
+    constexpr float kChannelThreshold = 18.0f;
+    for (std::size_t index = 0; index < heights.size(); ++index) {
+        if (flowField.ocean[index] || heights[index] <= kSeaLevel ||
+            flowField.accumulation[index] < kChannelThreshold)
             continue;
-        const float discharge = flow[index] / kChannelThreshold;
+        const float discharge = flowField.accumulation[index] / kChannelThreshold;
         const float incision = std::clamp(
-            0.035f * std::pow(discharge, 0.35f) * std::pow(localSlope[index], 0.70f),
+            0.035f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
             0.0f, 0.12f * kElevationScale);
         heights[index] = std::max(kSeaLevel, heights[index] - incision);
     }
@@ -480,6 +482,51 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
             pixels[index + 1] = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 255.0f));
             pixels[index + 2] = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 255.0f));
             pixels[index + 3] = 255;
+        }
+    }
+    return pixels;
+}
+
+std::vector<std::uint8_t> makeHydrologyTexture(
+    const world::Heightmap& map, const std::vector<float>& accumulation) {
+    constexpr int scale = 4;
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float riverThreshold = 24.0f;
+    const int gridWidth = map.cellsX() + 1;
+    const int width = map.cellsX() * scale + 1;
+    const int height = map.cellsZ() * scale + 1;
+    auto pixels = makeSlopeTexture(map);
+    const auto flowAt = [&](float gx, float gz) {
+        const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
+        const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
+        const int x0 = static_cast<int>(x), z0 = static_cast<int>(z);
+        const int x1 = std::min(x0 + 1, gridWidth - 1);
+        const int z1 = std::min(z0 + 1, gridWidth - 1);
+        const float tx = x - static_cast<float>(x0), tz = z - static_cast<float>(z0);
+        const auto at = [&](int ix, int iz) {
+            return accumulation[static_cast<std::size_t>(iz * gridWidth + ix)];
+        };
+        return std::lerp(std::lerp(at(x0, z0), at(x1, z0), tx),
+                         std::lerp(at(x0, z1), at(x1, z1), tx), tz);
+    };
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            const float gx = static_cast<float>(x) / scale;
+            const float gz = static_cast<float>(z) / scale;
+            const float elevation = map.heightAt(glm::vec3{
+                gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+            const float flow = flowAt(gx, gz);
+            if (elevation <= seaLevel || flow < riverThreshold) continue;
+            const float strength = std::clamp(
+                std::log2(std::max(flow / riverThreshold, 1.0f)) / 3.0f, 0.0f, 1.0f);
+            const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
+            const glm::vec3 base{pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]};
+            const glm::vec3 river = glm::mix(glm::vec3{54.0f, 125.0f, 157.0f},
+                                             glm::vec3{24.0f, 72.0f, 112.0f}, strength);
+            const glm::vec3 color = glm::mix(base, river, 0.82f);
+            pixels[pixel] = static_cast<std::uint8_t>(color.r);
+            pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
+            pixels[pixel + 2] = static_cast<std::uint8_t>(color.b);
         }
     }
     return pixels;
@@ -604,7 +651,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.11.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -619,6 +666,8 @@ protected:
         terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * kWorldMetersPerSample);
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_flowAccumulation = computeFlowField(terrainData.heightmap).accumulation;
+        m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_slopeTexture = m_assets.addTexture(
@@ -630,6 +679,14 @@ protected:
                                   .generateMips = true,
                                   .debugName = "Worldgen slope classification"},
                                  m_slopePixels.data()));
+        m_hydrologyTexture = m_assets.addTexture(
+            "worldgen/hydrology_map",
+            rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
+                                  .format = rhi::TextureFormat::SRGB8_Alpha8,
+                                  .filter = rhi::TextureFilter::Linear,
+                                  .wrap = rhi::TextureWrap::ClampToEdge,
+                                  .generateMips = true,
+                                  .debugName = "Worldgen river network"}, m_hydrologyPixels.data()));
         m_bathymetryTexture = m_assets.addTexture(
             "worldgen/bathymetry_map",
             rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
@@ -766,21 +823,28 @@ protected:
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Text("TERRAIN DISPLAY");
-        const char* displayModes[] = {"Terrain slope / elevation", "Ocean bathymetry"};
+        const char* displayModes[] = {
+            "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation"};
         if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
             Entity terrain = m_scene.findByName("Generated Island");
-            if (terrain.valid() && terrain.has<TerrainComponent>())
+            if (terrain.valid() && terrain.has<TerrainComponent>()) {
                 terrain.get<TerrainComponent>().texture =
-                    m_displayMode == 1 ? "worldgen/bathymetry_map" : "worldgen/slope_map";
+                    m_displayMode == 1 ? "worldgen/bathymetry_map" :
+                    m_displayMode == 2 ? "worldgen/hydrology_map" : "worldgen/slope_map";
+            }
         }
         if (m_displayMode == 0) {
             ImGui::TextDisabled("Blue: ocean  |  Sand: shoreline  |  Green: gentle land");
             ImGui::TextDisabled("Brown-grey: 12-32 deg  |  Grey: over 32 deg");
             ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
-        } else {
+        } else if (m_displayMode == 1) {
             ImGui::TextDisabled("0-60 m: shelf  |  60-500 m: upper slope");
             ImGui::TextDisabled("500-1,800 m: lower slope  |  1,800-4,500 m: deep");
             ImGui::TextDisabled("250 m contours; land is muted, elevation unchanged.");
+        } else {
+            ImGui::TextDisabled("Blue lines: accumulated surface runoff / river channels");
+            ImGui::TextDisabled("Darker, stronger lines indicate larger upstream catchments.");
+            ImGui::TextDisabled("Diagnostic layer only; no water surface is rendered.");
         }
 
         ImGui::Spacing();
@@ -891,9 +955,13 @@ private:
         auto& terrainData = terrain.get<TerrainComponent>();
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_flowAccumulation = computeFlowField(terrainData.heightmap).accumulation;
+        m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
+        m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());
+        m_assets.get(m_hydrologyTexture).generateMips();
         m_assets.get(m_bathymetryTexture).uploadLevel(0, m_bathymetryPixels.data());
         m_assets.get(m_bathymetryTexture).generateMips();
     }
@@ -918,7 +986,8 @@ private:
         m_thermalPasses = 0;
         m_drainagePasses = 0;
         refreshMapTextures(terrain);
-        terrainData.texture = m_displayMode == 1 ? "worldgen/bathymetry_map" : "worldgen/slope_map";
+        terrainData.texture = m_displayMode == 1 ? "worldgen/bathymetry_map" :
+                              m_displayMode == 2 ? "worldgen/hydrology_map" : "worldgen/slope_map";
     }
 
     renderer::AssetLibrary m_assets;
@@ -933,8 +1002,11 @@ private:
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
     renderer::TextureHandle m_bathymetryTexture{};
+    renderer::TextureHandle m_hydrologyTexture{};
     std::vector<std::uint8_t> m_slopePixels;
     std::vector<float> m_bathymetry;
+    std::vector<float> m_flowAccumulation;
+    std::vector<std::uint8_t> m_hydrologyPixels;
     std::vector<std::uint8_t> m_bathymetryPixels;
     int m_displayMode = 0;
     bool m_rWasDown = false;
