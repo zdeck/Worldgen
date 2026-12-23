@@ -324,70 +324,67 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
                        mixBits(seed ^ 0x3c6ef372u)});
 
+    // Keep satellite centers anchored independently of their visual size.
+    // The size control expands/contracts the coastline around each center;
+    // it must not move the island's near shore away from the main island.
+    std::vector<glm::vec2> chainOffsets;
+    std::vector<float> chainRadii;
     float chainFitScale = 1.0f;
     if (settings.layoutStyle == 1 && settings.satelliteCount > 0) {
-        float desiredLength = 0.0f;
+        chainOffsets.reserve(static_cast<std::size_t>(settings.satelliteCount));
+        chainRadii.reserve(static_cast<std::size_t>(settings.satelliteCount));
+        const float turnDirection = random01(0x6d2b79f5u) < 0.5f ? -1.0f : 1.0f;
+        const float turnPerLink = turnDirection * 0.34f; // about 19.5 degrees per link
+        glm::vec2 position{0.0f};
+        float heading = chainAngle;
+        float previousBaseRadius = mainRadius;
         float largestRadius = 0.0f;
-        float previousRadius = mainRadius;
         for (int i = 0; i < settings.satelliteCount; ++i) {
             const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
-            const float radius = (0.11f + random01(salt + 103u) * 0.06f) *
-                                 settings.satelliteSize;
-            desiredLength += previousRadius + radius + spacing + 0.035f;
-            previousRadius = radius;
-            largestRadius = std::max(largestRadius, radius);
+            const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
+            const float actualRadius = baseRadius * settings.satelliteSize;
+            const float step = std::max(0.0f, previousBaseRadius + baseRadius +
+                                              spacing + 0.035f);
+            heading += turnPerLink;
+            position += glm::vec2{std::cos(heading), std::sin(heading)} * step;
+            chainOffsets.push_back(position);
+            chainRadii.push_back(actualRadius);
+            largestRadius = std::max(largestRadius, actualRadius);
+            previousBaseRadius = baseRadius;
         }
-        // Reserve room for the chain's lateral sweep as well as island radius.
-        const float edgeLimit = std::max(0.0f, 0.94f - largestRadius * 1.22f - 0.34f);
-        const float forwardX = std::cos(chainAngle);
-        const float forwardZ = std::sin(chainAngle);
-        float availableLength = std::numeric_limits<float>::max();
-        if (std::abs(forwardX) > 0.0001f)
-            availableLength = std::min(availableLength,
-                (edgeLimit - mainCenterX * std::copysign(1.0f, forwardX)) /
-                std::abs(forwardX));
-        if (std::abs(forwardZ) > 0.0001f)
-            availableLength = std::min(availableLength,
-                (edgeLimit - mainCenterZ * std::copysign(1.0f, forwardZ)) /
-                std::abs(forwardZ));
-        if (desiredLength > 0.0f)
-            chainFitScale = std::min(1.0f, std::max(0.0f, availableLength) / desiredLength);
+
+        // Fit the complete curved path to the map as a single shape. This
+        // preserves its curvature; per-axis clamping would flatten it into a line.
+        for (std::size_t i = 0; i < chainOffsets.size(); ++i) {
+            const float limit = std::max(0.0f, 0.94f - chainRadii[i] * 1.22f);
+            const float dx = chainOffsets[i].x;
+            const float dz = chainOffsets[i].y;
+            if (std::abs(dx) > 0.0001f) {
+                const float room = limit - mainCenterX * std::copysign(1.0f, dx);
+                chainFitScale = std::min(chainFitScale, std::max(0.0f, room) / std::abs(dx));
+            }
+            if (std::abs(dz) > 0.0001f) {
+                const float room = limit - mainCenterZ * std::copysign(1.0f, dz);
+                chainFitScale = std::min(chainFitScale, std::max(0.0f, room) / std::abs(dz));
+            }
+        }
+        chainFitScale = std::clamp(chainFitScale, 0.0f, 1.0f);
     }
 
     for (int i = 0; i < settings.satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
-        float radius = (0.11f + random01(salt + 103u) * 0.06f) * settings.satelliteSize;
+        const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
+        float radius = baseRadius * settings.satelliteSize;
         const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
-        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
+        const float baseDistance = mainRadius + baseRadius + spacing + spacingJitter;
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
-        case 1: { // A one-ended, gently bending chain that trails away from the main island.
-            const float firstDistance = mainRadius + radius + spacing + 0.035f;
-            float along = firstDistance;
-            for (int previous = 0; previous < i; ++previous) {
-                const std::uint32_t previousSalt =
-                    0x165667b1u * static_cast<std::uint32_t>(previous + 1);
-                const float previousRadius =
-                    (0.11f + random01(previousSalt + 103u) * 0.06f) * settings.satelliteSize;
-                along += previousRadius + radius + spacing + 0.035f;
-            }
-            along *= chainFitScale;
-            const float progress = static_cast<float>(i + 1) /
-                                   static_cast<float>(std::max(settings.satelliteCount, 1));
-            // A broad, cumulative lateral sweep gives the chain a recognizable
-            // archipelago arc instead of a nearly straight line. The seeded
-            // handedness keeps the bend deterministic for a given seed.
-            const float bendDirection = (random01(0x6d2b79f5u) < 0.5f) ? -1.0f : 1.0f;
-            const float bend = bendDirection *
-                (0.30f * progress * progress + 0.055f * std::sin(progress * 3.14159265f));
-            const float forwardX = std::cos(chainAngle);
-            const float forwardZ = std::sin(chainAngle);
-            const float sideX = -forwardZ;
-            const float sideZ = forwardX;
-            px = mainCenterX + forwardX * along + sideX * bend;
-            pz = mainCenterZ + forwardZ * along + sideZ * bend;
+        case 1: { // A genuinely turning, one-ended island chain.
+            const auto offset = chainOffsets[static_cast<std::size_t>(i)] * chainFitScale;
+            px = mainCenterX + offset.x;
+            pz = mainCenterZ + offset.y;
             break;
         }
         case 2: {
@@ -395,10 +392,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float clusterAngle = chainAngle + static_cast<float>(cluster) * 2.0943951f +
                 (random01(salt + 106u) - 0.5f) * 0.30f;
             const float localAngle = random01(salt + 108u) * 6.2831853f;
-            const float localDistance = 0.11f + radius * 0.75f +
+            const float localDistance = 0.11f + baseRadius * 0.75f +
                                         std::max(0.0f, spacing) * 0.15f;
             const float clusterDistance = std::max(
-                0.0f, mainRadius + radius + spacing - localDistance * 0.65f);
+                0.0f, mainRadius + baseRadius + spacing - localDistance * 0.65f);
             px = std::cos(clusterAngle) * clusterDistance + std::cos(localAngle) * localDistance;
             pz = std::sin(clusterAngle) * clusterDistance + std::sin(localAngle) * localDistance;
             break;
@@ -415,8 +412,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         default: break;
         }
         const float maxCenter = std::max(0.0f, 0.94f - radius * 1.22f);
-        px = std::clamp(px, -maxCenter, maxCenter);
-        pz = std::clamp(pz, -maxCenter, maxCenter);
+        if (settings.layoutStyle != 1) {
+            px = std::clamp(px, -maxCenter, maxCenter);
+            pz = std::clamp(pz, -maxCenter, maxCenter);
+        }
         islands.push_back({px, pz, radius, random01(salt + 104u) * 6.2831853f,
                            mixBits(seed ^ salt ^ 0xa54ff53au)});
     }
