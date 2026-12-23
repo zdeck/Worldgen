@@ -4,6 +4,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <numeric>
 #include <queue>
 #include <string>
@@ -484,9 +485,106 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     return pixels;
 }
 
+std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t seed) {
+    const int sx = map.cellsX() + 1, sz = map.cellsZ() + 1;
+    const std::size_t count = static_cast<std::size_t>(sx * sz);
+    constexpr float sea = 0.35f * kElevationScale;
+    std::vector<float> distance(count, std::numeric_limits<float>::infinity());
+    using Node = std::pair<float, std::size_t>;
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> queue;
+    const auto idx = [sx](int x, int z) { return static_cast<std::size_t>(z * sx + x); };
+    const auto land = [&map](int x, int z) { return map.sample(x, z) > sea; };
+
+    // Seed the distance field at ocean samples immediately offshore of land.
+    for (int z = 0; z < sz; ++z) for (int x = 0; x < sx; ++x) {
+        if (land(x, z)) continue;
+        bool coast = false;
+        for (int oz=-1; oz<=1 && !coast; ++oz) for (int ox=-1; ox<=1; ++ox) {
+            const int nx=x+ox, nz=z+oz;
+            if ((ox || oz) && nx>=0 && nz>=0 && nx<sx && nz<sz && land(nx,nz)) {
+                coast=true; break;
+            }
+        }
+        if (coast) { const auto i=idx(x,z); distance[i]=0.0f; queue.emplace(0.0f,i); }
+    }
+
+    // Eight-neighbour Dijkstra uses metre distances rather than grid-step counts.
+    while (!queue.empty()) {
+        const auto [d,i]=queue.top(); queue.pop();
+        if (d!=distance[i]) continue;
+        const int x=static_cast<int>(i%static_cast<std::size_t>(sx));
+        const int z=static_cast<int>(i/static_cast<std::size_t>(sx));
+        for (int oz=-1; oz<=1; ++oz) for (int ox=-1; ox<=1; ++ox) {
+            const int nx=x+ox,nz=z+oz;
+            if (!(ox||oz) || nx<0 || nz<0 || nx>=sx || nz>=sz || land(nx,nz)) continue;
+            const float step=map.cellSize()*((ox && oz)?1.41421356f:1.0f);
+            const auto ni=idx(nx,nz); const float candidate=d+step;
+            if (candidate<distance[ni]) { distance[ni]=candidate; queue.emplace(candidate,ni); }
+        }
+    }
+
+    std::vector<float> depths(count,0.0f);
+    for (int z=0; z<sz; ++z) for (int x=0; x<sx; ++x) {
+        const auto i=idx(x,z);
+        if (land(x,z)) continue;
+        const float d=std::isfinite(distance[i])?distance[i]:0.0f;
+        float depth;
+        if (d<320.0f) depth=8.0f+52.0f*std::pow(d/320.0f,1.35f);
+        else if (d<1220.0f) depth=60.0f+1740.0f*std::pow((d-320.0f)/900.0f,1.25f);
+        else depth=1800.0f+2700.0f*std::clamp((d-1220.0f)/1100.0f,0.0f,1.0f);
+        const float nx=static_cast<float>(x)/static_cast<float>(sx-1);
+        const float nz=static_cast<float>(z)/static_cast<float>(sz-1);
+        const float variation=fractalNoise(nx*3.0f+13.0f,nz*3.0f-7.0f,seed^0x51ed270bu);
+        depths[i]=std::clamp(depth*(1.0f+variation*0.035f),0.0f,4500.0f);
+    }
+    return depths;
+}
+
+std::vector<std::uint8_t> makeBathymetryTexture(
+    const world::Heightmap& map, const std::vector<float>& depths) {
+    constexpr int scale=4;
+    const int sx=map.cellsX()+1, sz=map.cellsZ()+1;
+    const int width=map.cellsX()*scale+1, height=map.cellsZ()*scale+1;
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width*height*4));
+    const auto depthAt=[&](float gx,float gz) {
+        const float x=std::clamp(gx,0.0f,static_cast<float>(sx-1));
+        const float z=std::clamp(gz,0.0f,static_cast<float>(sz-1));
+        const int x0=static_cast<int>(x),z0=static_cast<int>(z);
+        const int x1=std::min(x0+1,sx-1),z1=std::min(z0+1,sz-1);
+        const float tx=x-x0,tz=z-z0;
+        const auto at=[&](int ix,int iz){return depths[static_cast<std::size_t>(iz*sx+ix)];};
+        return std::lerp(std::lerp(at(x0,z0),at(x1,z0),tx),
+                         std::lerp(at(x0,z1),at(x1,z1),tx),tz);
+    };
+    const auto colorAt=[](float d) {
+        constexpr glm::vec3 c0{139,190,183},c1{83,151,166},c2{54,112,151},
+                            c3{35,76,121},c4{19,43,78};
+        if(d<60) return glm::mix(c0,c1,smooth(d/60));
+        if(d<500) return glm::mix(c1,c2,smooth((d-60)/440));
+        if(d<1800) return glm::mix(c2,c3,smooth((d-500)/1300));
+        return glm::mix(c3,c4,smooth((d-1800)/2700));
+    };
+    for(int z=0;z<height;++z) for(int x=0;x<width;++x) {
+        const float gx=static_cast<float>(x)/scale,gz=static_cast<float>(z)/scale;
+        const float elevation=map.heightAt(glm::vec3{gx*map.cellSize(),0.0f,gz*map.cellSize()});
+        glm::vec3 color;
+        if(elevation>0.35f*kElevationScale) color={92,105,91};
+        else {
+            const float d=depthAt(gx,gz); color=colorAt(d);
+            if(std::abs(std::fmod(d,250.0f)-125.0f)<7.0f) color*=0.82f;
+        }
+        const auto i=static_cast<std::size_t>((z*width+x)*4);
+        pixels[i]=static_cast<std::uint8_t>(color.r);
+        pixels[i+1]=static_cast<std::uint8_t>(color.g);
+        pixels[i+2]=static_cast<std::uint8_t>(color.b);
+        pixels[i+3]=255;
+    }
+    return pixels;
+}
+
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9.2", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -501,6 +599,8 @@ protected:
         terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * kWorldMetersPerSample);
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
+        m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_slopeTexture = m_assets.addTexture(
             "worldgen/slope_map",
             rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
@@ -510,6 +610,15 @@ protected:
                                   .generateMips = true,
                                   .debugName = "Worldgen slope classification"},
                                  m_slopePixels.data()));
+        m_bathymetryTexture = m_assets.addTexture(
+            "worldgen/bathymetry_map",
+            rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
+                                  .format = rhi::TextureFormat::SRGB8_Alpha8,
+                                  .filter = rhi::TextureFilter::Linear,
+                                  .wrap = rhi::TextureWrap::ClampToEdge,
+                                  .generateMips = true,
+                                  .debugName = "Worldgen ocean bathymetry"},
+                                 m_bathymetryPixels.data()));
 
         Entity light = m_scene.createEntity("Sun");
         light.transform().rotation = glm::quatLookAtRH(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.35f)),
@@ -637,14 +746,22 @@ protected:
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Text("TERRAIN DISPLAY");
-        if (ImGui::Checkbox("Slope and elevation colors", &m_showSlopeColors)) {
+        const char* displayModes[] = {"Terrain slope / elevation", "Ocean bathymetry"};
+        if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
             Entity terrain = m_scene.findByName("Generated Island");
             if (terrain.valid() && terrain.has<TerrainComponent>())
-                terrain.get<TerrainComponent>().texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
+                terrain.get<TerrainComponent>().texture =
+                    m_displayMode == 1 ? "worldgen/bathymetry_map" : "worldgen/slope_map";
         }
-        ImGui::TextDisabled("Blue: ocean  |  Sand: shoreline  |  Green: gentle land");
-        ImGui::TextDisabled("Brown-grey: 12-32 deg  |  Grey: over 32 deg");
-        ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
+        if (m_displayMode == 0) {
+            ImGui::TextDisabled("Blue: ocean  |  Sand: shoreline  |  Green: gentle land");
+            ImGui::TextDisabled("Brown-grey: 12-32 deg  |  Grey: over 32 deg");
+            ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
+        } else {
+            ImGui::TextDisabled("Pale teal: nearshore  |  Blue: shelf and slope");
+            ImGui::TextDisabled("Dark blue: deep ocean  |  Contours: 250 m intervals");
+            ImGui::TextDisabled("Land is muted; depth is stored independently.");
+        }
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -750,11 +867,15 @@ private:
         m_camera.transform.rotation = glm::quatLookAtRH(glm::normalize(-offset), glm::vec3(0, 1, 0));
     }
 
-    void refreshSlopeTexture(Entity& terrain) {
+    void refreshMapTextures(Entity& terrain) {
         auto& terrainData = terrain.get<TerrainComponent>();
+        m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
+        m_assets.get(m_bathymetryTexture).uploadLevel(0, m_bathymetryPixels.data());
+        m_assets.get(m_bathymetryTexture).generateMips();
     }
 
     void applyModifier(bool thermal) {
@@ -763,7 +884,7 @@ private:
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         if (thermal) { applyThermalErosion(heightmap); ++m_thermalPasses; }
         else { applyDrainageErosion(heightmap); ++m_drainagePasses; }
-        refreshSlopeTexture(terrain);
+        refreshMapTextures(terrain);
     }
 
     void regenerate(bool advanceSeed = true) {
@@ -776,8 +897,8 @@ private:
         terrainData.heightmap = makeIsland(m_seed, m_settings);
         m_thermalPasses = 0;
         m_drainagePasses = 0;
-        refreshSlopeTexture(terrain);
-        terrainData.texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
+        refreshMapTextures(terrain);
+        terrainData.texture = m_displayMode == 1 ? "worldgen/bathymetry_map" : "worldgen/slope_map";
     }
 
     renderer::AssetLibrary m_assets;
@@ -791,8 +912,11 @@ private:
     std::uint32_t m_seed = 42;
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
+    renderer::TextureHandle m_bathymetryTexture{};
     std::vector<std::uint8_t> m_slopePixels;
-    bool m_showSlopeColors = true;
+    std::vector<float> m_bathymetry;
+    std::vector<std::uint8_t> m_bathymetryPixels;
+    int m_displayMode = 0;
     bool m_rWasDown = false;
     std::uint32_t m_thermalPasses = 0;
     std::uint32_t m_drainagePasses = 0;
