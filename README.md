@@ -2,13 +2,18 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.4.0 — archipelago layouts and river valley shaping
+## Current version: 1.5.0 — archipelago spacing, island sizing and edge-draining rivers
 
-- Adds four deterministic archipelago layouts: balanced (the previous default arrangement), island chain, clustered and scattered.
-- Layout choice is included in generation dirty-state tracking and geography export metadata: 0 = balanced, 1 = island chain, 2 = clustered, 3 = scattered.
-- Drainage carving now adds shallow valley shoulders around D8 channels. Valley width and depth respond to stream order and discharge; the existing MFD channel incision remains in place.
-- Validation checks all four layout styles for repeatability and distinct output, and checks drainage/valley shaping for deterministic finite results.
-- The 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
+- Main-island size has a smaller default and lower range; satellite size is independently adjustable.
+- Coast-to-coast spacing affects balanced, chain, clustered and scattered layouts. Chain satellites form a separated tangent chain, and satellite coastlines are constrained to the visible map.
+- Drainage routing uses the map boundary as its outlet rather than treating coastal ocean cells as terminal sinks. Channels continue across coastal water to the map edge, while land incision stays above sea level to prevent new inland sea-level depressions.
+- Validation checks spacing and island-size controls, deterministic drainage, and the absence of newly carved inland sea-level depressions.
+- The 1.4.0 warning-contrast fix, 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
+
+## Previous version: 1.4.0 — archipelago layouts and river valley shaping
+
+- Adds four deterministic archipelago layouts: balanced, island chain, clustered and scattered.
+- Adds shallow valley shoulders around D8 channels, with width and depth responding to stream order and discharge.
 
 ## Previous version: 1.3.0 — workflow and usability update
 
