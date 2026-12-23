@@ -2,13 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current milestone: 0.10 — ocean/land display separation
+## Current version: 0.9.1 — terrain texture scale correction
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
-- Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors.
+- Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. The world-aligned terrain texture spans the full 4,096 m map extent.
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
 - 4,096 × 4,096 m map dimensions (4.096 km per side), with 32 m sample spacing.
 - Elevation and erosion thresholds scaled consistently with the larger horizontal world units.
