@@ -73,8 +73,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
     std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
-    // Build a seed-specific geological structure from independent features.
-    // The island no longer inherits one fixed central ridge with parallel copies.
+    // Build seed-specific geological features and island placement once per generation.
     const auto random01 = [seed](std::uint32_t salt) {
         return static_cast<float>(mixBits(seed ^ salt) & 0x00ffffffu) / 16777215.0f;
     };
@@ -105,16 +104,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
                            radius, random01(salt + 104u) * 6.2831853f});
     }
-
-    struct RangeFeature {
-        float angle, centerX, centerZ, length, width, strength, curve, phase;
-    };
-    struct MassifFeature {
-        float centerX, centerZ, radiusX, radiusZ, angle, strength;
-    };
-    struct ConeFeature {
-        float centerX, centerZ, radius, strength;
-    };
 
     const int rangeCount = 1 + static_cast<int>(geology % 4u);
     const int massifCount = 1 + static_cast<int>((geology >> 5) % 3u);
