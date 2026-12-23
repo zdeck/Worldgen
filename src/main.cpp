@@ -337,7 +337,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             previousRadius = radius;
             largestRadius = std::max(largestRadius, radius);
         }
-        const float edgeLimit = std::max(0.0f, 0.94f - largestRadius * 1.22f);
+        // Reserve room for the chain's lateral sweep as well as island radius.
+        const float edgeLimit = std::max(0.0f, 0.94f - largestRadius * 1.22f - 0.34f);
         const float forwardX = std::cos(chainAngle);
         const float forwardZ = std::sin(chainAngle);
         float availableLength = std::numeric_limits<float>::max();
@@ -375,7 +376,12 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             along *= chainFitScale;
             const float progress = static_cast<float>(i + 1) /
                                    static_cast<float>(std::max(settings.satelliteCount, 1));
-            const float bend = 0.10f * progress * progress;
+            // A broad, cumulative lateral sweep gives the chain a recognizable
+            // archipelago arc instead of a nearly straight line. The seeded
+            // handedness keeps the bend deterministic for a given seed.
+            const float bendDirection = (random01(0x6d2b79f5u) < 0.5f) ? -1.0f : 1.0f;
+            const float bend = bendDirection *
+                (0.30f * progress * progress + 0.055f * std::sin(progress * 3.14159265f));
             const float forwardX = std::cos(chainAngle);
             const float forwardZ = std::sin(chainAngle);
             const float sideX = -forwardZ;
@@ -415,8 +421,11 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                            mixBits(seed ^ salt ^ 0xa54ff53au)});
     }
 
-    // Resolve accidental satellite overlaps deterministically. The main island
-    // stays anchored; later satellites move outward from earlier islands.
+    // Resolve accidental overlaps only in layouts intended to keep distinct
+    // satellite groups. Balanced islands are allowed to merge naturally, and
+    // chain placement must retain its curved path rather than being pushed
+    // sideways by later satellites.
+    if (settings.layoutStyle == 2 || settings.layoutStyle == 3) {
     for (int pass = 0; pass < 24; ++pass) {
         for (std::size_t i = 1; i < islands.size(); ++i) {
             for (std::size_t j = 0; j < i; ++j) {
@@ -444,6 +453,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                           -maxCenter, maxCenter);
             }
         }
+    }
     }
 
     const int rangeCount = 1 + static_cast<int>(geology % 4u);
