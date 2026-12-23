@@ -24,10 +24,10 @@ using namespace crease::scene;
 
 constexpr int kSamples = 129;
 constexpr float kWorldMetersPerSample = 32.0f;
-constexpr float kElevationScale = kWorldMetersPerSample;
 
 struct IslandSettings {
     float landmassSize = 0.78f;
+    float worldSizeMeters = 4096.0f;
     int satelliteCount = 4;
     float satelliteSpacingMeters = 100.0f;
     float mountainStrength = 8.0f;
@@ -95,7 +95,7 @@ glm::vec3 biomeColor(Biome biome) {
 std::vector<std::uint8_t> makeBiomeTexture(
     const world::Heightmap& map, const ClimateField& climate) {
     constexpr int scale = 4;
-    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
     constexpr float kTransitionRadius = 1.25f; // source samples (40 m)
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
@@ -201,7 +201,8 @@ float fractalNoise(float x, float z, std::uint32_t seed) {
 }
 
 world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) {
-    world::Heightmap map(kSamples, kSamples, kWorldMetersPerSample);
+    const float cellSize = settings.worldSizeMeters / static_cast<float>(kSamples - 1);
+    world::Heightmap map(kSamples, kSamples, cellSize);
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
     std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
@@ -382,7 +383,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                                        basinField + detail * (0.55f * settings.surfaceRoughness));
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
             const float elevation = mask * std::max(0.0f, lowland +
-                geologicalRelief * settings.mountainStrength) * kElevationScale;
+                geologicalRelief * settings.mountainStrength) * map.cellSize();
             map.setSample(x, z, elevation);
             heights[static_cast<std::size_t>(z * kSamples + x)] = elevation;
         }
@@ -409,13 +410,13 @@ void writeHeights(world::Heightmap& map, const std::vector<float>& heights) {
 void applyThermalErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
     auto relaxed = heights;
-    constexpr float kTalus = 0.85f * kElevationScale;
+    constexpr float kTalus = 0.85f * map.cellSize();
     constexpr float kTransfer = 0.16f;
     for (int z = 1; z < kSamples - 1; ++z) {
         for (int x = 1; x < kSamples - 1; ++x) {
             const auto index = static_cast<std::size_t>(z * kSamples + x);
             const float current = heights[index];
-            if (current <= 0.35f * kElevationScale) continue;
+            if (current <= 0.35f * map.cellSize()) continue;
             int lowestX = x, lowestZ = z;
             float lowest = current;
             for (int oz = -1; oz <= 1; ++oz) {
@@ -451,7 +452,7 @@ struct FlowField {
 FlowField computeFlowField(const world::Heightmap& map) {
     const auto heights = readHeights(map);
     const std::size_t count = heights.size();
-    constexpr float kSeaLevel = 0.35f * kElevationScale;
+    constexpr float kSeaLevel = 0.35f * map.cellSize();
     constexpr float kFlatEpsilon = 0.0001f;
     constexpr float kFlowExponent = 2.0f;
     constexpr float kStreamThreshold = 24.0f;
@@ -596,7 +597,7 @@ FlowField computeFlowField(const world::Heightmap& map) {
 void applyDrainageErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
     const auto flowField = computeFlowField(map);
-    constexpr float kSeaLevel = 0.35f * kElevationScale;
+    constexpr float kSeaLevel = 0.35f * map.cellSize();
     constexpr float kChannelThreshold = 18.0f;
     for (std::size_t index = 0; index < heights.size(); ++index) {
         if (flowField.ocean[index] || heights[index] <= kSeaLevel ||
@@ -605,7 +606,7 @@ void applyDrainageErosion(world::Heightmap& map) {
         const float discharge = flowField.accumulation[index] / kChannelThreshold;
         const float incision = std::clamp(
             0.0525f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
-            0.0f, 0.18f * kElevationScale);
+            0.0f, 0.18f * map.cellSize());
         heights[index] = std::max(kSeaLevel, heights[index] - incision);
     }
     writeHeights(map, heights);
@@ -629,8 +630,8 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     constexpr glm::vec3 shallowOcean{91.0f, 139.0f, 157.0f};
     constexpr glm::vec3 shore{174.0f, 157.0f, 119.0f};
     constexpr glm::vec3 highRock{174.0f, 178.0f, 180.0f};
-    constexpr float seaLevel = 0.35f * kElevationScale;
-    constexpr float shorelineElevation = 1.0f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
+    constexpr float shorelineElevation = 1.0f * map.cellSize();
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
@@ -660,15 +661,15 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
                 const float shoreBlend = std::clamp(
                     (shorelineElevation - elevation) / (shorelineElevation - seaLevel), 0.0f, 0.82f);
                 color = glm::mix(color, shore, shoreBlend);
-            } else if (elevation > 13.0f * kElevationScale) {
-                const float alpineBlend = std::clamp((elevation - 13.0f * kElevationScale) / (9.0f * kElevationScale), 0.0f, 0.58f);
+            } else if (elevation > 13.0f * map.cellSize()) {
+                const float alpineBlend = std::clamp((elevation - 13.0f * map.cellSize()) / (9.0f * map.cellSize()), 0.0f, 0.58f);
                 color = glm::mix(color, highRock, alpineBlend);
             }
 
             // Very subtle height bands make broad terraces and ridge elevation
             // changes easier to read without replacing the slope classification.
-            const float contour = std::abs(std::fmod(std::max(elevation, 0.0f), 4.0f * kElevationScale) - 2.0f * kElevationScale);
-            if (contour < 0.055f * kElevationScale) color *= 0.84f;
+            const float contour = std::abs(std::fmod(std::max(elevation, 0.0f), 4.0f * map.cellSize()) - 2.0f * map.cellSize());
+            if (contour < 0.055f * map.cellSize()) color *= 0.84f;
 
             const auto index = static_cast<std::size_t>((z * width + x) * 4);
             pixels[index + 0] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
@@ -683,7 +684,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 std::vector<std::uint8_t> makeHydrologyTexture(
     const world::Heightmap& map, const std::vector<float>& accumulation) {
     constexpr int scale = 4;
-    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
     constexpr float riverThreshold = 24.0f;
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
@@ -769,7 +770,7 @@ std::vector<std::uint8_t> makeWatershedTexture(
 std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t seed) {
     const int sx = map.cellsX() + 1, sz = map.cellsZ() + 1;
     const std::size_t count = static_cast<std::size_t>(sx * sz);
-    constexpr float sea = 0.35f * kElevationScale;
+    constexpr float sea = 0.35f * map.cellSize();
     std::vector<float> distance(count, std::numeric_limits<float>::infinity());
     using Node = std::pair<float, std::size_t>;
     std::priority_queue<Node, std::vector<Node>, std::greater<Node>> queue;
@@ -869,7 +870,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
         const float gx=static_cast<float>(x)/scale,gz=static_cast<float>(z)/scale;
         const float elevation=map.heightAt(glm::vec3{gx*map.cellSize(),0.0f,gz*map.cellSize()});
         glm::vec3 color;
-        if(elevation>0.35f*kElevationScale) color=glm::vec3{92.0f,105.0f,91.0f};
+        if(elevation>0.35f*map.cellSize()) color=glm::vec3{92.0f,105.0f,91.0f};
         else {
             const float d=depthAt(gx,gz); color=colorAt(d);
             if(std::abs(std::fmod(d,250.0f)-125.0f)<7.0f) color*=0.82f;
@@ -888,7 +889,7 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
     const int width = map.cellsX() + 1;
     const int height = map.cellsZ() + 1;
     const std::size_t count = static_cast<std::size_t>(width * height);
-    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
     constexpr float kMetersPerDegreeLatitude = 111320.0f;
     constexpr int kWindTraceSamples = 64;
     constexpr float kBaseCondensation = 0.0035f;
@@ -1032,7 +1033,7 @@ std::vector<std::uint8_t> makeTemperatureTexture(
         if (t < 0.75f) return glm::mix(mild, warm, (t - 0.50f) / 0.25f);
         return glm::mix(warm, hot, (t - 0.75f) / 0.25f);
     };
-    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
     for (int z = 0; z < height; ++z) for (int x = 0; x < width; ++x) {
         const float gx = static_cast<float>(x) / scale;
         const float gz = static_cast<float>(z) / scale;
@@ -1081,7 +1082,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
         if (t < 0.82f) return glm::mix(moderate, wet, (t - 0.55f) / 0.27f);
         return glm::mix(wet, veryWet, (t - 0.82f) / 0.18f);
     };
-    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float seaLevel = 0.35f * map.cellSize();
     for (int z = 0; z < height; ++z) for (int x = 0; x < width; ++x) {
         const float gx = static_cast<float>(x) / scale;
         const float gz = static_cast<float>(z) / scale;
@@ -1112,7 +1113,7 @@ protected:
         auto& terrainData = terrain.add<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
         terrainData.texture = "worldgen/slope_map";
-        terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * kWorldMetersPerSample);
+        terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * terrainData.heightmap.cellSize());
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         const auto flowField = computeFlowField(terrainData.heightmap);
@@ -1271,7 +1272,7 @@ protected:
         ImGui::TextColored(ImVec4(0.96f, 0.80f, 0.42f, 1.0f), "%u", m_seed);
         ImGui::Text("Map size");
         ImGui::SameLine(92.0f);
-        ImGui::Text("%.0f x %.0f m", (kSamples - 1) * kWorldMetersPerSample, (kSamples - 1) * kWorldMetersPerSample);
+        ImGui::Text("%.0f x %.0f m", m_settings.worldSizeMeters, m_settings.worldSizeMeters);
         ImGui::Text("Heightmap");
         ImGui::SameLine(92.0f);
         ImGui::Text("%d x %d samples", kSamples, kSamples);
@@ -1284,6 +1285,11 @@ protected:
         if (ImGui::Button("Random seed", ImVec2(-1.0f, 30.0f)))
             m_seed = makeRandomSeed();
         ImGui::Spacing();
+        ImGui::Text("ISLAND SCALE");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##world_size", &m_settings.worldSizeMeters, 128.0f, 4096.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        ImGui::TextDisabled("World width and height; terrain elevation scales with island size");
+
         ImGui::Text("LANDMASS SIZE");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.62f, 0.92f, "%.2f");
