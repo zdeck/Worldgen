@@ -121,91 +121,84 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         }
     }
 
-    // Thermal relaxation moves material from steep cells into their lowest
-    // neighboring cells, softening harsh voxel-like slopes without flattening
-    // the island's large-scale forms.
-    std::vector<float> relaxed(heights.size());
+    return map;
+}
 
-    constexpr int kThermalPasses = 5;
+std::vector<float> readHeights(const world::Heightmap& map) {
+    std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples));
+    for (int z = 0; z < kSamples; ++z)
+        for (int x = 0; x < kSamples; ++x)
+            heights[static_cast<std::size_t>(z * kSamples + x)] = map.sample(x, z);
+    return heights;
+}
+
+void writeHeights(world::Heightmap& map, const std::vector<float>& heights) {
+    for (int z = 0; z < kSamples; ++z)
+        for (int x = 0; x < kSamples; ++x)
+            map.setSample(x, z, heights[static_cast<std::size_t>(z * kSamples + x)]);
+}
+
+// One thermal-relaxation iteration per click. Repeated clicks accumulate.
+void applyThermalErosion(world::Heightmap& map) {
+    auto heights = readHeights(map);
+    auto relaxed = heights;
     constexpr float kTalus = 0.85f;
     constexpr float kTransfer = 0.16f;
-    for (int pass = 0; pass < kThermalPasses; ++pass) {
-        relaxed = heights;
-        for (int z = 1; z < kSamples - 1; ++z) {
-            for (int x = 1; x < kSamples - 1; ++x) {
-                const auto index = static_cast<std::size_t>(z * kSamples + x);
-                const float current = heights[index];
-                if (current <= 0.35f) continue;
-
-                int lowestX = x;
-                int lowestZ = z;
-                float lowest = current;
-                for (int oz = -1; oz <= 1; ++oz) {
-                    for (int ox = -1; ox <= 1; ++ox) {
-                        if (ox == 0 && oz == 0) continue;
-                        const float neighbor = heights[static_cast<std::size_t>((z + oz) * kSamples + x + ox)];
-                        if (neighbor < lowest) {
-                            lowest = neighbor;
-                            lowestX = x + ox;
-                            lowestZ = z + oz;
-                        }
-                    }
-                }
-
-                const float excess = current - lowest - kTalus;
-                if (excess > 0.0f) {
-                    const float moved = excess * kTransfer;
-                    relaxed[index] -= moved;
-                    relaxed[static_cast<std::size_t>(lowestZ * kSamples + lowestX)] += moved;
+    for (int z = 1; z < kSamples - 1; ++z) {
+        for (int x = 1; x < kSamples - 1; ++x) {
+            const auto index = static_cast<std::size_t>(z * kSamples + x);
+            const float current = heights[index];
+            if (current <= 0.35f) continue;
+            int lowestX = x, lowestZ = z;
+            float lowest = current;
+            for (int oz = -1; oz <= 1; ++oz) {
+                for (int ox = -1; ox <= 1; ++ox) {
+                    if (ox == 0 && oz == 0) continue;
+                    const float neighbor = heights[static_cast<std::size_t>((z + oz) * kSamples + x + ox)];
+                    if (neighbor < lowest) { lowest = neighbor; lowestX = x + ox; lowestZ = z + oz; }
                 }
             }
+            const float excess = current - lowest - kTalus;
+            if (excess > 0.0f) {
+                const float moved = excess * kTransfer;
+                relaxed[index] -= moved;
+                relaxed[static_cast<std::size_t>(lowestZ * kSamples + lowestX)] += moved;
+            }
         }
-        heights.swap(relaxed);
     }
+    writeHeights(map, relaxed);
+}
 
-    // Route runoff downhill in descending elevation order. Accumulated flow
-    // identifies persistent drainage corridors; carve only the larger streams.
+// Recompute downhill accumulation and apply one channel-carving pass per click.
+void applyDrainageErosion(world::Heightmap& map) {
+    auto heights = readHeights(map);
     std::vector<std::size_t> order(heights.size());
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&heights](std::size_t a, std::size_t b) {
         return heights[a] > heights[b];
     });
-
     std::vector<float> flow(heights.size(), 1.0f);
     std::vector<std::size_t> downstream(heights.size(), heights.size());
     for (const std::size_t index : order) {
         const int x = static_cast<int>(index % kSamples);
         const int z = static_cast<int>(index / kSamples);
         if (heights[index] <= 0.35f) continue;
-
         float lowest = heights[index];
-        for (int oz = -1; oz <= 1; ++oz) {
-            for (int ox = -1; ox <= 1; ++ox) {
-                if (ox == 0 && oz == 0) continue;
-                const int nx = x + ox;
-                const int nz = z + oz;
-                if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
-                const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
-                if (heights[neighbor] < lowest) {
-                    lowest = heights[neighbor];
-                    downstream[index] = neighbor;
-                }
-            }
+        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
+            if (ox == 0 && oz == 0) continue;
+            const int nx = x + ox, nz = z + oz;
+            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
+            const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
+            if (heights[neighbor] < lowest) { lowest = heights[neighbor]; downstream[index] = neighbor; }
         }
-        if (downstream[index] < heights.size())
-            flow[downstream[index]] += flow[index];
+        if (downstream[index] < heights.size()) flow[downstream[index]] += flow[index];
     }
-
     for (std::size_t index = 0; index < heights.size(); ++index) {
         if (heights[index] <= 0.35f || flow[index] < 18.0f) continue;
         const float channel = std::clamp((std::log(flow[index]) - std::log(18.0f)) * 0.20f, 0.0f, 0.75f);
         heights[index] = std::max(0.35f, heights[index] - channel);
     }
-
-    for (int z = 0; z < kSamples; ++z)
-        for (int x = 0; x < kSamples; ++x)
-            map.setSample(x, z, heights[static_cast<std::size_t>(z * kSamples + x)]);
-    return map;
+    writeHeights(map, heights);
 }
 
 std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
@@ -315,7 +308,7 @@ protected:
 
         const float speed = m_camera.projection.orthoHeight * 0.65f;
         const float dt = static_cast<float>(std::clamp(frameDt, 0.0, 0.05));
-        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
+        const bool rDown = in.isKeyDown(Key::R);\n        if (rDown && !m_rWasDown) regenerate(true);\n        m_rWasDown = rDown;\n\n        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
         if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) m_target.x += speed * dt;
         if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    m_target.z -= speed * dt;
         if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  m_target.z += speed * dt;
@@ -403,7 +396,7 @@ protected:
         ImGui::Text("NAVIGATION");
         ImGui::BulletText("Middle mouse  -  pan");
         ImGui::BulletText("W A S D / arrows  -  move");
-        ImGui::BulletText("Mouse wheel  -  zoom");
+        ImGui::BulletText("Mouse wheel  -  zoom");\n        ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
     }
@@ -462,6 +455,22 @@ private:
         m_camera.transform.rotation = glm::quatLookAtRH(glm::normalize(-offset), glm::vec3(0, 1, 0));
     }
 
+    void refreshSlopeTexture(Entity& terrain) {
+        auto& terrainData = terrain.get<TerrainComponent>();
+        m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
+        m_assets.get(m_slopeTexture).generateMips();
+    }
+
+    void applyModifier(bool thermal) {
+        Entity terrain = m_scene.findByName("Generated Island");
+        if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
+        auto& heightmap = terrain.get<TerrainComponent>().heightmap;
+        if (thermal) { applyThermalErosion(heightmap); ++m_thermalPasses; }
+        else { applyDrainageErosion(heightmap); ++m_drainagePasses; }
+        refreshSlopeTexture(terrain);
+    }
+
     void regenerate(bool advanceSeed = true) {
         if (advanceSeed) ++m_seed;
         Entity terrain = m_scene.findByName("Generated Island");
@@ -486,7 +495,7 @@ private:
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
     std::vector<std::uint8_t> m_slopePixels;
-    bool m_showSlopeColors = true;
+    bool m_showSlopeColors = true;\n    bool m_rWasDown = false;\n    std::uint32_t m_thermalPasses = 0;\n    std::uint32_t m_drainagePasses = 0;
 };
 
 } // namespace
