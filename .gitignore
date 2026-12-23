@@ -1,0 +1,9 @@
+/build/
+/cmake-build-*/
+/.vs/
+*.user
+*.suo
+crease.log
+imgui.ini
+crashes/
+screenshots/
