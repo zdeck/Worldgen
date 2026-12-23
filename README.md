@@ -2,13 +2,17 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.13.0 — climate foundations
+## Current version: 0.14.0 — climate-driven biome classification
 
 - Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Adds a prevailing-wind moisture transport diagnostic. Air parcels trace upwind toward each land sample, ocean crossings replenish humidity, rising terrain produces orographic precipitation, and lee-side air loses moisture.
 - Adds configurable latitude, wind travel direction, and wind strength, with separate temperature and relative-rainfall map views.
 - Climate settings are staged and recalculated explicitly; terrain regeneration and erosion refresh the climate layers automatically.
 - Climate output is an intentionally simplified annual-climate foundation, not a calibrated weather or atmospheric simulation.
+
+- Adds a biome diagnostic layer derived from the temperature, relative rainfall, and elevation fields.
+- Classifies tropical rainforest, tropical seasonal, hot desert, temperate forest, temperate grassland, dry shrubland, boreal forest, tundra, and alpine terrain.
+- Biome output is categorical and diagnostic only; no vegetation geometry or game-specific ecology is generated.
 
 ## Earlier geography foundations
 
