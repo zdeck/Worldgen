@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.19.0 — connected river networks and watershed outlets
+## Current version: 0.19.0 — connected river networks and watershed outlets and biome transitions
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -13,6 +13,7 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 - Adds a biome diagnostic layer derived from the temperature, relative rainfall, and elevation fields.
 - Classifies tropical rainforest, tropical seasonal, hot desert, temperate forest, temperate grassland, dry shrubland, boreal forest, tundra, and alpine terrain.
 - Biome output is categorical and diagnostic only; no vegetation geometry or game-specific ecology is generated.
+- The biome diagnostic blends neighbouring land classifications across an approximately 80 m transition footprint; uniform biome interiors retain their original colours and ocean pixels are excluded from the blend.
 
 - Adds seed-specific, seamless multi-scale shoreline variation. Broad coastal lobes form bays and headlands, with finer coves and points layered on top; each island receives an independent coastline pattern.
 - Adds a generation control for 0–8 satellite islands, independent of the main island.
