@@ -1614,18 +1614,20 @@ private:
     void refreshMapTextures(Entity& terrain) {
         auto& terrainData = terrain.get<TerrainComponent>();
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
+        m_cachedBathymetrySeed = m_seed;
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
-        const auto flowField = computeFlowField(terrainData.heightmap);
-        m_flowAccumulation = flowField.streamAccumulation;
+        m_flowField = computeFlowField(terrainData.heightmap);
+        m_flowAccumulation = m_flowField.streamAccumulation;
         m_hydrologyPixels = makeHydrologyTexture(
             terrainData.heightmap, m_flowAccumulation, m_slopePixels);
         m_watershedPixels = makeWatershedTexture(
-            terrainData.heightmap, flowField, m_slopePixels);
+            terrainData.heightmap, m_flowField, m_slopePixels);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
-        const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
-        m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, climateField);
-        m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, climateField);
-        m_biomePixels = makeBiomeTexture(terrainData.heightmap, climateField);
+        m_climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
+        m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, m_climateField);
+        m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, m_climateField);
+        m_biomePixels = makeBiomeTexture(terrainData.heightmap, m_climateField);
+        m_derivedFieldsValid = true;
         m_climateDirty = false;
         m_cachedBathymetrySeed = m_seed;
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
@@ -1648,8 +1650,8 @@ private:
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         m_climateField = computeClimateField(heightmap, m_climateSettings);
-        m_temperaturePixels = makeTemperatureTexture(heightmap, climateField);
-        m_rainfallPixels = makeRainfallTexture(heightmap, climateField);
+        m_temperaturePixels = makeTemperatureTexture(heightmap, m_climateField);
+        m_rainfallPixels = makeRainfallTexture(heightmap, m_climateField);
         m_assets.get(m_temperatureTexture).uploadLevel(0, m_temperaturePixels.data());
         m_assets.get(m_temperatureTexture).generateMips();
         m_assets.get(m_rainfallTexture).uploadLevel(0, m_rainfallPixels.data());
