@@ -89,6 +89,33 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     };
 
     const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
+
+    // Construct an archipelago layout once per seed. The main island anchors
+    // the group; smaller islands form an irregular, non-uniform chain around it.
+    struct IslandShape { float x, z, radius, phase; };
+    std::vector<IslandShape> islands;
+    islands.push_back({0.0f, 0.0f, 0.48f * (settings.landmassSize / 0.78f), 0.7f});
+    const int satelliteCount = 2 + static_cast<int>((geology >> 23) % 4u);
+    for (int i = 0; i < satelliteCount; ++i) {
+        const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
+        const float angle = random01(salt + 101u) * 6.2831853f;
+        const float distance = 0.48f + random01(salt + 102u) * 0.20f;
+        const float radius = (0.13f + random01(salt + 103u) * 0.11f) *
+                             (0.85f + settings.landmassSize * 0.20f);
+        islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
+                           radius, random01(salt + 104u) * 6.2831853f});
+    }
+
+    struct RangeFeature {
+        float angle, centerX, centerZ, length, width, strength, curve, phase;
+    };
+    struct MassifFeature {
+        float centerX, centerZ, radiusX, radiusZ, angle, strength;
+    };
+    struct ConeFeature {
+        float centerX, centerZ, radius, strength;
+    };
+
     const int rangeCount = 1 + static_cast<int>(geology % 4u);
     const int massifCount = 1 + static_cast<int>((geology >> 5) % 3u);
     const int coneCount = static_cast<int>((geology >> 11) % 3u);
@@ -133,7 +160,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         });
     }
 
-
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
             const float nx = (static_cast<float>(x) - center) / center;
@@ -144,13 +170,18 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float warpZ = fractalNoise(nx * 2.2f - 31.0f, nz * 2.2f + 5.0f, seed + 71u) * 0.13f;
             const float dx = nx + warpX;
             const float dz = nz + warpZ;
-            const float angle = std::atan2(dz, dx);
-            const float radial = std::sqrt(dx * dx + dz * dz);
-            const float coastline = settings.landmassSize +
-                                    0.10f * std::sin(angle * 3.0f + 0.7f) +
-                                    0.055f * std::sin(angle * 7.0f - 1.1f);
-            const float edge = std::clamp((coastline - radial) / 0.22f, 0.0f, 1.0f);
-            const float mask = smooth(edge);
+            float mask = 0.0f;
+            for (const auto& island : islands) {
+                const float ix = dx - island.x;
+                const float iz = dz - island.z;
+                const float angle = std::atan2(iz, ix);
+                const float radial = std::sqrt(ix * ix + iz * iz);
+                const float coastline = island.radius +
+                    0.10f * island.radius * std::sin(angle * 3.0f + island.phase) +
+                    0.055f * island.radius * std::sin(angle * 7.0f - island.phase * 0.7f);
+                const float edge = std::clamp((coastline - radial) / 0.13f, 0.0f, 1.0f);
+                mask = std::max(mask, smooth(edge));
+            }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
 
@@ -443,7 +474,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.6", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.7", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -490,11 +521,18 @@ protected:
                 m_camera.projection.orthoHeight * std::pow(0.88f, in.scrollDelta()), 18.0f, 260.0f);
         }
 
+        if (in.isMouseDown(MouseButton::Right)) {
+            const glm::vec2 delta = in.mouseDelta();
+            m_cameraYaw -= delta.x * 0.006f;
+            m_cameraPitch = std::clamp(m_cameraPitch + delta.y * 0.006f, 0.18f, 1.35f);
+        }
         if (in.isMouseDown(MouseButton::Middle)) {
             const glm::vec2 delta = in.mouseDelta();
             const float scale = m_camera.projection.orthoHeight / 900.0f;
-            m_target.x -= delta.x * scale * 1.35f;
-            m_target.z += delta.y * scale * 1.35f;
+            const glm::vec3 right(std::cos(m_cameraYaw), 0.0f, -std::sin(m_cameraYaw));
+            const glm::vec3 forward(std::sin(m_cameraYaw), 0.0f, std::cos(m_cameraYaw));
+            m_target -= right * (delta.x * scale * 1.35f);
+            m_target += forward * (delta.y * scale * 1.35f);
         }
 
         const float speed = m_camera.projection.orthoHeight * 0.65f;
@@ -539,7 +577,7 @@ protected:
         ImGui::Text("%d x %d", kSamples, kSamples);
         ImGui::Text("Terrain");
         ImGui::SameLine(92.0f);
-        ImGui::Text("Procedural island");
+        ImGui::Text("Procedural archipelago");
         ImGui::EndChild();
 
         ImGui::Spacing();
@@ -555,7 +593,7 @@ protected:
         ImGui::Text("MOUNTAIN STRENGTH");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##mountain_strength", &m_settings.mountainStrength, 2.0f, 16.0f, "%.1f");
-        ImGui::TextDisabled("Controls the height of major uplifts");
+        ImGui::TextDisabled("Controls the height of mountain systems");
 
         ImGui::Text("SURFACE ROUGHNESS");
         ImGui::SetNextItemWidth(-1.0f);
@@ -599,6 +637,7 @@ protected:
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Text("NAVIGATION");
+        ImGui::BulletText("Right mouse drag  -  orbit");
         ImGui::BulletText("Middle mouse  -  pan");
         ImGui::BulletText("W A S D / arrows  -  move");
         ImGui::BulletText("Mouse wheel  -  zoom");
@@ -656,7 +695,11 @@ private:
     }
 
     void setCameraPosition() {
-        const glm::vec3 offset(78.0f, 88.0f, 78.0f);
+        const float distance = 117.0f;
+        const float horizontal = std::cos(m_cameraPitch) * distance;
+        const glm::vec3 offset(std::sin(m_cameraYaw) * horizontal,
+                               std::sin(m_cameraPitch) * distance,
+                               std::cos(m_cameraYaw) * horizontal);
         m_camera.transform.position = m_target + offset;
         m_camera.transform.rotation = glm::quatLookAtRH(glm::normalize(-offset), glm::vec3(0, 1, 0));
     }
@@ -697,6 +740,8 @@ private:
     Scene m_scene;
     Camera m_camera;
     glm::vec3 m_target{0.0f};
+    float m_cameraYaw = 0.78539816f;
+    float m_cameraPitch = 0.666946f;
     std::uint32_t m_seed = 42;
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
