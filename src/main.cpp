@@ -319,55 +319,114 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const float spacing = 2.0f * settings.satelliteSpacingMeters /
                          std::max(settings.worldSizeMeters, 1.0f);
     const float chainAngle = random01(0x71c3a5d9u) * 6.2831853f;
-    // Keep the mainland away from the map corner. The chain is fitted outward
-    // from the central mainland instead of being compressed against one corner.
-    const float mainCenterX = 0.0f;
-    const float mainCenterZ = 0.0f;
+    float mainCenterX = 0.0f;
+    float mainCenterZ = 0.0f;
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
                        mixBits(seed ^ 0x3c6ef372u)});
 
-    // Keep satellite centers anchored independently of their visual size.
-    // The size control expands/contracts the coastline around each center;
-    // it must not move the island's near shore away from the main island.
-    std::vector<glm::vec2> chainOffsets;
-    std::vector<float> chainRadii;
-    float chainFitScale = 1.0f;
+    // Chain layout: start at a map corner and follow a bounded cubic Bezier
+    // spline toward a far edge. The spline's control points stay inside the
+    // island-safe map rectangle, so its convex hull cannot leave the map.
+    std::vector<glm::vec2> chainPositions;
     if (settings.layoutStyle == 1 && settings.satelliteCount > 0) {
-        chainOffsets.reserve(static_cast<std::size_t>(settings.satelliteCount));
+        chainPositions.reserve(static_cast<std::size_t>(settings.satelliteCount));
+        std::vector<float> chainRadii;
         chainRadii.reserve(static_cast<std::size_t>(settings.satelliteCount));
-        const float turnDirection = random01(0x6d2b79f5u) < 0.5f ? -1.0f : 1.0f;
-        const float turnPerLink = turnDirection * 0.22f;
-        glm::vec2 position{0.0f};
-        float heading = chainAngle;
-        float previousRadius = mainRadius;
+
+        float largestExtent = mainRadius * 1.22f;
         for (int i = 0; i < settings.satelliteCount; ++i) {
             const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
-            const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
-            const float actualRadius = baseRadius * settings.satelliteSize;
-            const float step = std::max(0.025f, previousRadius + actualRadius + spacing);
-            heading += turnPerLink;
-            position += glm::vec2{std::cos(heading), std::sin(heading)} * step;
-            chainOffsets.push_back(position);
-            chainRadii.push_back(actualRadius);
-            previousRadius = actualRadius;
+            const float radius = (0.11f + random01(salt + 103u) * 0.06f) *
+                                 settings.satelliteSize;
+            chainRadii.push_back(radius);
+            largestExtent = std::max(largestExtent, radius * 1.22f);
+        }
+        const float safe = std::max(0.05f, 1.0f - largestExtent - 0.025f);
+        const float sx = random01(0x6d2b79f5u) < 0.5f ? -1.0f : 1.0f;
+        const float sz = random01(0x9e3779b9u) < 0.5f ? -1.0f : 1.0f;
+        const glm::vec2 start{sx * safe, sz * safe};
+
+        // Choose either opposite side as the destination, rather than forcing
+        // a corner-to-corner diagonal. This gives the spline room to arc.
+        const bool exitX = random01(0x85ebca6bu) < 0.5f;
+        const glm::vec2 end = exitX
+            ? glm::vec2{-sx * safe, (random01(0xc2b2ae35u) * 1.4f - 0.7f) * safe}
+            : glm::vec2{(random01(0xc2b2ae35u) * 1.4f - 0.7f) * safe, -sz * safe};
+
+        const glm::vec2 delta = end - start;
+        const float deltaLength = std::max(glm::length(delta), 0.001f);
+        const glm::vec2 perpendicular{-delta.y / deltaLength, delta.x / deltaLength};
+        const float bend = (random01(0x27d4eb2fu) - 0.5f) * safe * 0.9f;
+        const glm::vec2 control1 = glm::clamp(
+            start + delta * 0.32f + perpendicular * bend,
+            glm::vec2{-safe}, glm::vec2{safe});
+        const glm::vec2 control2 = glm::clamp(
+            start + delta * 0.68f - perpendicular * bend,
+            glm::vec2{-safe}, glm::vec2{safe});
+
+        auto splinePoint = [&](float t) {
+            const float u = 1.0f - t;
+            return start * (u * u * u) +
+                   control1 * (3.0f * u * u * t) +
+                   control2 * (3.0f * u * t * t) +
+                   end * (t * t * t);
+        };
+
+        constexpr int splineSamples = 256;
+        std::vector<glm::vec2> samples;
+        std::vector<float> cumulativeLength;
+        samples.reserve(splineSamples + 1);
+        cumulativeLength.reserve(splineSamples + 1);
+        samples.push_back(start);
+        cumulativeLength.push_back(0.0f);
+        for (int sample = 1; sample <= splineSamples; ++sample) {
+            const glm::vec2 point = splinePoint(
+                static_cast<float>(sample) / static_cast<float>(splineSamples));
+            samples.push_back(point);
+            cumulativeLength.push_back(cumulativeLength.back() +
+                                       glm::length(point - samples[samples.size() - 2]));
         }
 
-        // Fit the complete curved path to the map as a single shape. This
-        // preserves its curvature; per-axis clamping would flatten it into a line.
-        for (std::size_t i = 0; i < chainOffsets.size(); ++i) {
-            const float limit = std::max(0.0f, 0.94f - chainRadii[i] * 1.22f);
-            const float dx = chainOffsets[i].x;
-            const float dz = chainOffsets[i].y;
-            if (std::abs(dx) > 0.0001f) {
-                const float room = limit - mainCenterX * std::copysign(1.0f, dx);
-                chainFitScale = std::min(chainFitScale, std::max(0.0f, room) / std::abs(dx));
-            }
-            if (std::abs(dz) > 0.0001f) {
-                const float room = limit - mainCenterZ * std::copysign(1.0f, dz);
-                chainFitScale = std::min(chainFitScale, std::max(0.0f, room) / std::abs(dz));
+        // Preserve the requested relative coast gaps, then fit the complete
+        // chain along the corner-to-edge spline. The last island reaches the
+        // far edge; no island is independently clamped off the spline.
+        std::vector<float> desiredDistances;
+        desiredDistances.reserve(static_cast<std::size_t>(settings.satelliteCount));
+        float desiredTotal = 0.0f;
+        float previousRadius = mainRadius;
+        for (float radius : chainRadii) {
+            const float step = std::max(0.025f, previousRadius + radius + spacing);
+            desiredDistances.push_back(step);
+            desiredTotal += step;
+            previousRadius = radius;
+        }
+        const float pathLength = cumulativeLength.back();
+        float targetDistance = 0.0f;
+        for (float desired : desiredDistances) {
+            targetDistance += desiredTotal > 0.0f
+                ? desired * pathLength / desiredTotal : 0.0f;
+            auto upper = std::lower_bound(cumulativeLength.begin(),
+                                          cumulativeLength.end(), targetDistance);
+            const std::size_t index = static_cast<std::size_t>(
+                std::distance(cumulativeLength.begin(), upper));
+            if (index == 0) {
+                chainPositions.push_back(samples.front());
+            } else if (index >= samples.size()) {
+                chainPositions.push_back(samples.back());
+            } else {
+                const float segmentLength = cumulativeLength[index] -
+                                            cumulativeLength[index - 1];
+                const float alpha = segmentLength > 0.0f
+                    ? (targetDistance - cumulativeLength[index - 1]) / segmentLength
+                    : 0.0f;
+                chainPositions.push_back(glm::mix(samples[index - 1],
+                                                  samples[index], alpha));
             }
         }
-        chainFitScale = std::clamp(chainFitScale, 0.0f, 1.0f);
+        mainCenterX = start.x;
+        mainCenterZ = start.y;
+        islands.front().x = mainCenterX;
+        islands.front().z = mainCenterZ;
     }
 
     for (int i = 0; i < settings.satelliteCount; ++i) {
@@ -381,9 +440,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
         case 1: { // A genuinely turning, one-ended island chain.
-            const auto offset = chainOffsets[static_cast<std::size_t>(i)] * chainFitScale;
-            px = mainCenterX + offset.x;
-            pz = mainCenterZ + offset.y;
+            const auto position = chainPositions[static_cast<std::size_t>(i)];
+            px = position.x;
+            pz = position.y;
             break;
         }
         case 2: {
