@@ -5,7 +5,7 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 ## Current version: 1.5.0 — archipelago spacing, island sizing and edge-draining rivers
 
 - Main-island size has a smaller default and lower range; satellite size is independently adjustable.
-- Coast-to-coast spacing affects balanced, chain, clustered and scattered layouts. Chain satellites form a separated tangent chain, and satellite coastlines are constrained to the visible map.
+- Coast-to-coast spacing affects balanced, chain, clustered and scattered layouts. Chain satellites form a separated arc-shaped chain, and satellite coastlines are constrained to the visible map.
 - Drainage routing uses the map boundary as its outlet rather than treating coastal ocean cells as terminal sinks. Channels continue across coastal water to the map edge, while land incision stays above sea level to prevent new inland sea-level depressions.
 - Validation checks spacing and island-size controls, deterministic drainage, and the absence of newly carved inland sea-level depressions.
 - The 1.4.0 warning-contrast fix, 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
