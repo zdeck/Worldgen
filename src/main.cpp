@@ -2027,6 +2027,37 @@ private:
                                 [](float value) { return std::isfinite(value); }))
                             throw std::runtime_error("River valley shaping is not deterministic or produced invalid heights.");
 
+                        // Verify actual erosion behaviour, not just repeatability.
+                        // Drainage may lower land and ocean cells, but must never
+                        // deposit material in this incision-only pass. At least one
+                        // D8-accumulated ocean outlet must be cut on the map edge:
+                        // the ocean mask itself is boundary-connected by construction.
+                        std::size_t loweredSamples = 0;
+                        std::size_t loweredBoundaryOutlets = 0;
+                        const float seaLevel = 0.35f * firstMap.cellSize();
+                        for (int z = 0; z < kSamples; ++z) {
+                            for (int x = 0; x < kSamples; ++x) {
+                                const auto index = static_cast<std::size_t>(z * kSamples + x);
+                                const float before = heights[index];
+                                const float after = erodedHeightsA[index];
+                                if (after > before + 0.0001f)
+                                    throw std::runtime_error("Drainage incision unexpectedly raised terrain.");
+                                if (after < before - 0.0001f) {
+                                    ++loweredSamples;
+                                    const bool boundary = x == 0 || z == 0 ||
+                                        x == kSamples - 1 || z == kSamples - 1;
+                                    if (boundary && flow.ocean[index] &&
+                                        flow.streamAccumulation[index] >= 24.0f &&
+                                        before <= seaLevel)
+                                        ++loweredBoundaryOutlets;
+                                }
+                            }
+                        }
+                        if (loweredSamples == 0)
+                            throw std::runtime_error("Drainage pass did not modify terrain.");
+                        if (loweredBoundaryOutlets == 0)
+                            throw std::runtime_error("No accumulated river incision reaches an ocean outlet at the map edge.");
+
                     }
 
                     const auto climate = computeClimateField(firstMap, climateSettings);
@@ -2078,7 +2109,7 @@ private:
             m_validationStatus = std::format(
                 "PASS: {} seed/scale combinations; deterministic terrain, hydrology, climate "
                 "and bathymetry; layout spacing and island-size controls validated; drainage "
-                "incision follows accumulated flow through coastal water to map boundaries; "
+                "erosion is incision-only and reaches D8-accumulated ocean outlets on map edges; "
                 "layer sizes and value domains valid.",
                 testedMaps);
         } catch (const std::exception& error) {
