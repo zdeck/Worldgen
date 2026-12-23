@@ -2,13 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.11.0 — watershed flow accumulation and river network diagnostics
+## Current version: 0.12.0 — watershed basins and Strahler stream ordering
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
-- Priority-Flood and slope-weighted multiple-flow routing produce a reusable flow-accumulation field. A dedicated hydrology view visualizes tributaries and larger river channels without rendering water.
+- Priority-Flood and slope-weighted multiple-flow routing produce reusable flow accumulation. A separate steepest-descent drainage backbone derives Strahler stream order and groups catchments by significant river mouths. The watershed view shows basin divides and stream hierarchy.
 - Independent ocean-depth data generated outward from the coastline, with a shallow continental shelf, continental slope and deeper offshore basin. Broad and medium-scale noise warps the distance field and adds coherent submarine ridges and troughs, avoiding uniform depth bands.
 - A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
 - Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
@@ -62,7 +62,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 | Mouse wheel | Zoom |
 | R | Regenerate with the next seed |
 | Generation panel | Edit seed and terrain settings, then generate |
-| Map display | Switch between terrain, ocean bathymetry and river-network diagnostics |
+| Map display | Switch between terrain, ocean bathymetry, river-network and watershed diagnostics |
 | Thermal erosion | Apply one talus-relaxation pass |
 | Drainage / river carving | Apply one flow-routing and incision pass |
 
