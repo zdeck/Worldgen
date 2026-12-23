@@ -476,7 +476,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -488,7 +488,7 @@ protected:
         auto& terrainData = terrain.add<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
         terrainData.texture = "worldgen/slope_map";
-        terrainData.uvScale = 1.0f / static_cast<float>(kSamples - 1);
+        terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * kWorldMetersPerSample);
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         m_slopeTexture = m_assets.addTexture(
