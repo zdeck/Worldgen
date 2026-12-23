@@ -33,7 +33,10 @@ if(COMMAND crease_set_warnings)
     crease_set_warnings(worldgen)
 endif()
 
+# Keep the executable in the same bin/<configuration> layout as Crease apps.
+# Visual Studio is a multi-config generator, so include $<CONFIG> explicitly.
 set_target_properties(worldgen PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
     FOLDER "apps"
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:worldgen>"
 )
