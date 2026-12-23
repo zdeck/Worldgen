@@ -890,10 +890,10 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
     const std::size_t count = static_cast<std::size_t>(width * height);
     const float seaLevel = 0.35f * map.cellSize();
     constexpr float kMetersPerDegreeLatitude = 111320.0f;
-    constexpr int kWindTraceSamples = 64;
+    const int kWindTraceSamples = width - 1; // trace across the full upwind map extent
     constexpr float kBaseCondensation = 0.0035f;
     constexpr float kOrographicCondensation = 0.85f;
-    constexpr float kMoistureRainout = 0.70f;
+    constexpr float kMoistureRainout = 0.50f;
     constexpr float kEvaporationRecharge = 0.0012f;
 
     ClimateField field;
@@ -975,7 +975,7 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
             // Estimate the local windward lift over a wider 256 m fetch.
             // Using only the final 32 m sample made precipitation appear as
             // a very narrow coastal/slope fringe in the diagnostic map.
-            constexpr int kLocalLiftSamples = 8;
+            const int kLocalLiftSamples = std::max(8, width / 6); // scale the lift fetch with island size
             const float liftX = static_cast<float>(x) -
                                 windX * static_cast<float>(kLocalLiftSamples);
             const float liftZ = static_cast<float>(z) -
@@ -1317,7 +1317,7 @@ protected:
         ImGui::Spacing();
         ImGui::TextDisabled("Settings are staged until you generate.");
         if (ImGui::Button("Generate island  [R]", ImVec2(-1.0f, 42.0f)))
-            regenerate(true);
+            regenerate(false);
 
         ImGui::Spacing();
         ImGui::Separator();
