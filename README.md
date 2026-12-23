@@ -2,13 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.10.0 — independent ocean bathymetry
+## Current version: 0.10.1 — irregular ocean bathymetry
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
-- Independent ocean-depth data generated outward from the coastline, with a shallow continental shelf, continental slope and deeper offshore basin.
+- Independent ocean-depth data generated outward from the coastline, with a shallow continental shelf, continental slope and deeper offshore basin. Broad and medium-scale noise warps the distance field and adds coherent submarine ridges and troughs, avoiding uniform depth bands.
 - A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
 - Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
