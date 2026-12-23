@@ -34,10 +34,11 @@ using json = nlohmann::json;
 constexpr int kSamples = 129;
 
 struct IslandSettings {
-    float landmassSize = 0.78f;
+    float landmassSize = 0.62f;
     float worldSizeMeters = 4096.0f;
     int satelliteCount = 4;
     float satelliteSpacingMeters = 100.0f;
+    float satelliteSize = 0.72f;
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
     int layoutStyle = 0; // 0 balanced, 1 chain, 2 clustered, 3 scattered
@@ -309,64 +310,59 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
     const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
 
-    // Construct an archipelago layout once per seed. The main island anchors
-    // the group; smaller islands form an irregular, non-uniform chain around it.
+    // Main-island scale, satellite scale and coast-to-coast spacing are independent.
     struct IslandShape { float x, z, radius, phase; std::uint32_t coastSeed; };
     std::vector<IslandShape> islands;
-    islands.push_back({0.0f, 0.0f, 0.38f * (settings.landmassSize / 0.78f),
-                       0.7f, mixBits(seed ^ 0x3c6ef372u)});
+    const float mainRadius = 0.34f * (settings.landmassSize / 0.62f);
+    const float spacing = settings.satelliteSpacingMeters / std::max(settings.worldSizeMeters, 1.0f);
+    islands.push_back({0.0f, 0.0f, mainRadius, 0.7f, mixBits(seed ^ 0x3c6ef372u)});
     const float chainAngle = random01(0x71c3a5d9u) * 6.2831853f;
     const float chainX = std::cos(chainAngle), chainZ = std::sin(chainAngle);
     for (int i = 0; i < settings.satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
-        float radius = (0.15f + random01(salt + 103u) * 0.08f) *
-                       (0.85f + settings.landmassSize * 0.20f);
-        const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.08f;
-        const float baseDistance = 0.38f * (settings.landmassSize / 0.78f) +
-                                   radius + settings.satelliteSpacingMeters / 2048.0f +
-                                   spacingJitter;
+        float radius = (0.11f + random01(salt + 103u) * 0.06f) * settings.satelliteSize;
+        const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
+        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
-
-        // Layout styles alter only island placement and relative island size;
-        // each island retains its own deterministic coastline and geology.
         switch (settings.layoutStyle) {
-        case 1: { // Long, gently irregular island chain.
+        case 1: {
+            const float step = std::max(0.035f, 2.0f * radius + spacing + 0.025f);
             const float along = (static_cast<float>(i) -
-                (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) *
-                (0.08f + radius * 0.45f + settings.satelliteSpacingMeters / 8192.0f);
-            const float lateral = (random01(salt + 105u) - 0.5f) * 0.12f;
-            px = chainX * (0.18f + along) - chainZ * lateral;
-            pz = chainZ * (0.18f + along) + chainX * lateral;
+                (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) * step;
+            const float offset = mainRadius + radius + spacing + 0.055f;
+            const float lateral = (random01(salt + 105u) - 0.5f) * 0.035f;
+            px = chainX * offset - chainZ * (along + lateral);
+            pz = chainZ * offset + chainX * (along + lateral);
             break;
         }
-        case 2: { // Two or three loose satellite clusters around the main island.
+        case 2: {
             const int cluster = i % 3;
-            const float clusterAngle = chainAngle +
-                static_cast<float>(cluster) * 2.0943951f +
-                (random01(salt + 106u) - 0.5f) * 0.48f;
-            const float clusterDistance = 0.34f + random01(salt + 107u) * 0.12f;
+            const float clusterAngle = chainAngle + static_cast<float>(cluster) * 2.0943951f +
+                (random01(salt + 106u) - 0.5f) * 0.30f;
+            const float clusterDistance = mainRadius + radius + spacing + 0.075f;
             const float localAngle = random01(salt + 108u) * 6.2831853f;
-            const float localDistance = 0.035f + random01(salt + 109u) * 0.075f;
-            px = std::cos(clusterAngle) * clusterDistance +
-                 std::cos(localAngle) * localDistance;
-            pz = std::sin(clusterAngle) * clusterDistance +
-                 std::sin(localAngle) * localDistance;
+            const float localDistance = 0.025f + random01(salt + 109u) * 0.045f +
+                                        std::max(0.0f, spacing) * 0.10f;
+            px = std::cos(clusterAngle) * clusterDistance + std::cos(localAngle) * localDistance;
+            pz = std::sin(clusterAngle) * clusterDistance + std::sin(localAngle) * localDistance;
             break;
         }
-        case 3: { // Broadly dispersed islands with less radial regularity.
+        case 3: {
             const float scatteredAngle = random01(salt + 110u) * 6.2831853f;
-            const float scatteredDistance = 0.42f + random01(salt + 111u) * 0.30f +
-                                             settings.satelliteSpacingMeters / 4096.0f;
+            const float scatteredDistance = mainRadius + radius + spacing + 0.08f +
+                                             random01(salt + 111u) * 0.25f;
             px = std::cos(scatteredAngle) * scatteredDistance;
             pz = std::sin(scatteredAngle) * scatteredDistance;
-            radius *= 0.88f + random01(salt + 112u) * 0.28f;
+            radius *= 0.92f + random01(salt + 112u) * 0.16f;
             break;
         }
-        default: // Balanced layout preserves the original placement algorithm.
-            break;
+        default: break;
         }
+        const float maxCenter = std::max(0.0f, 0.94f - radius * 1.22f);
+        px = std::clamp(px, -maxCenter, maxCenter);
+        pz = std::clamp(pz, -maxCenter, maxCenter);
         islands.push_back({px, pz, radius, random01(salt + 104u) * 6.2831853f,
                            mixBits(seed ^ salt ^ 0xa54ff53au)});
     }
@@ -497,8 +493,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
             float volcanicField = 0.0f;
             for (const auto& cone : cones) {
-                const float rx = dx - cone.centerX;
-                const float rz = dz - cone.centerZ;
+                const float rx = dx - cone.centerX;                const float rz = dz - cone.centerZ;
                 const float radius = std::sqrt(rx * rx + rz * rz);
                 const float coneShape = std::max(0.0f, 1.0f - radius / cone.radius);
                 const float crater = std::exp(-(radius * radius) /
@@ -622,7 +617,7 @@ FlowField computeFlowField(const world::Heightmap& map) {
     for(std::size_t index=0;index<count;++index) {
         const int x=static_cast<int>(index%kSamples),z=static_cast<int>(index/kSamples);
         const bool boundary=x==0||z==0||x==kSamples-1||z==kSamples-1;
-        if(!ocean[index]&&!boundary) continue;
+        if(!boundary) continue;
         visited[index]=1; open.emplace(conditioned[index],index);
     }
     while(!open.empty()) {
@@ -648,7 +643,6 @@ FlowField computeFlowField(const world::Heightmap& map) {
     std::vector<float> flow(count,1.0f),localSlope(count,0.0f);
     std::vector<std::size_t> receiver(count,count);
     for(const std::size_t index:order) {
-        if(ocean[index]) continue;
         const int x=static_cast<int>(index%kSamples),z=static_cast<int>(index/kSamples);
         float totalWeight=0.0f,weights[8]{};
         std::size_t receivers[8]{};
@@ -686,7 +680,6 @@ FlowField computeFlowField(const world::Heightmap& map) {
     // appear/disappear between tributaries and their downstream mouths.
     std::vector<float> streamAccumulation(count, 1.0f);
     for(const std::size_t index:order) {
-        if(ocean[index]) continue;
         const auto downstream=receiver[index];
         if(downstream<count)
             streamAccumulation[downstream]+=streamAccumulation[index];
@@ -733,6 +726,7 @@ void applyDrainageErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
     const auto flowField = computeFlowField(map);
     const float kSeaLevel = 0.35f * map.cellSize();
+    const float kLandDrainageFloor = kSeaLevel + 0.20f * map.cellSize();
     constexpr float kChannelThreshold = 18.0f;
     constexpr float kValleyThreshold = 24.0f;
     constexpr int kValleySearchRadius = 4;
@@ -747,7 +741,7 @@ void applyDrainageErosion(world::Heightmap& map) {
         const float incision = std::clamp(
             0.0525f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
             0.0f, 0.18f * map.cellSize());
-        heights[index] = std::max(kSeaLevel, heights[index] - incision);
+        heights[index] = std::max(kLandDrainageFloor, heights[index] - incision);
     }
 
     // Broaden D8 channels into shallow, smooth valley profiles. Valley width
@@ -755,18 +749,17 @@ void applyDrainageErosion(world::Heightmap& map) {
     // The maximum influence is used rather than summing nearby channel cells,
     // preventing confluences from producing excessively deep pits.
     const auto original = readHeights(map);
-    for (int z = 1; z < kSamples - 1; ++z) {
-        for (int x = 1; x < kSamples - 1; ++x) {
+    for (int z = 0; z < kSamples; ++z) {
+        for (int x = 0; x < kSamples; ++x) {
             const auto index = static_cast<std::size_t>(z * kSamples + x);
-            if (flowField.ocean[index] || original[index] <= kSeaLevel) continue;
+            if (!flowField.ocean[index] && original[index] <= kSeaLevel) continue;
             float strongestCut = 0.0f;
             for (int oz = -kValleySearchRadius; oz <= kValleySearchRadius; ++oz) {
                 for (int ox = -kValleySearchRadius; ox <= kValleySearchRadius; ++ox) {
                     const int sx = x + ox, sz = z + oz;
                     if (sx < 0 || sz < 0 || sx >= kSamples || sz >= kSamples) continue;
                     const auto channel = static_cast<std::size_t>(sz * kSamples + sx);
-                    if (flowField.ocean[channel] ||
-                        flowField.streamAccumulation[channel] < kValleyThreshold) continue;
+                    if (flowField.streamAccumulation[channel] < kValleyThreshold) continue;
                     const float order = static_cast<float>(
                         std::max<std::uint8_t>(flowField.streamOrder[channel], 1));
                     const float discharge = std::log2(std::max(
@@ -783,7 +776,8 @@ void applyDrainageErosion(world::Heightmap& map) {
                     strongestCut = std::max(strongestCut, depth * profile);
                 }
             }
-            heights[index] = std::max(kSeaLevel, heights[index] - strongestCut);
+            if (flowField.ocean[index]) heights[index] -= strongestCut;
+            else heights[index] = std::max(kLandDrainageFloor, heights[index] - strongestCut);
         }
     }
     writeHeights(map, heights);
@@ -888,13 +882,14 @@ std::vector<std::uint8_t> makeHydrologyTexture(
             const float elevation = map.heightAt(glm::vec3{
                 gx * map.cellSize(), 0.0f, gz * map.cellSize()});
             const float flow = flowAt(gx, gz);
-            if (elevation <= seaLevel || flow < riverThreshold) continue;
+            if (flow < riverThreshold) continue;
             const float strength = std::clamp(
                 std::log2(std::max(flow / riverThreshold, 1.0f)) / 3.0f, 0.0f, 1.0f);
             const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
             const glm::vec3 base{pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]};
-            const glm::vec3 river = glm::mix(glm::vec3{54.0f, 125.0f, 157.0f},
-                                             glm::vec3{24.0f, 72.0f, 112.0f}, strength);
+            const glm::vec3 river = elevation <= seaLevel
+                ? glm::mix(glm::vec3{36.0f, 91.0f, 126.0f}, glm::vec3{16.0f, 48.0f, 78.0f}, strength)
+                : glm::mix(glm::vec3{54.0f, 125.0f, 157.0f}, glm::vec3{24.0f, 72.0f, 112.0f}, strength);
             const glm::vec3 color = glm::mix(base, river, 0.82f);
             pixels[pixel] = static_cast<std::uint8_t>(color.r);
             pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
@@ -997,8 +992,7 @@ std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t see
         // consistently navigable nearshore band.
         const float broad=fractalNoise(nx*4.5f+17.0f,nz*4.5f-9.0f,
                                        seed^0x68bc21ebu);
-        const float medium=fractalNoise(nx*11.0f-5.0f,nz*11.0f+23.0f,
-                                        seed^0x02e5be93u);
+        const float medium=fractalNoise(nx*11.0f-5.0f,nz*11.0f+23.0f,                                        seed^0x02e5be93u);
         const float fade=smooth(std::clamp(d/260.0f,0.0f,1.0f));
         const float warpedDistance=std::max(0.0f,d+(broad*175.0f+medium*65.0f)*fade);
 
@@ -1280,7 +1274,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.4.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.5.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1475,8 +1469,8 @@ protected:
 
         ImGui::Text("LANDMASS SIZE");
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.62f, 0.92f, "%.2f");
-        ImGui::TextDisabled("Controls the main island's overall footprint");
+        ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.28f, 0.92f, "%.2f");
+        ImGui::TextDisabled("Smaller values produce a more compact main island");
 
         ImGui::Text("ARCHIPELAGO LAYOUT");
         const char* layoutStyles[] = {"Balanced", "Island chain", "Clustered", "Scattered"};
@@ -1489,16 +1483,19 @@ protected:
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderInt("##satellite_count", &m_settings.satelliteCount, 0, 8);
         ImGui::TextDisabled("Number of smaller islands around the main island");
+        ImGui::Text("SATELLITE SIZE");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##satellite_size", &m_settings.satelliteSize, 0.30f, 1.35f, "%.2f");
+        ImGui::TextDisabled("Independent size multiplier for satellite islands");
         ImGui::Text("SATELLITE SPACING");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##satellite_spacing", &m_settings.satelliteSpacingMeters,
                            -400.0f, 800.0f, "%.0f m");
-        ImGui::TextDisabled("Coast gap; negative values merge islands");
+        ImGui::TextDisabled("Coast-to-coast gap in every layout; negative values allow merging");
 
         ImGui::Text("MOUNTAIN STRENGTH");
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::SliderFloat("##mountain_strength", &m_settings.mountainStrength, 2.0f, 16.0f, "%.1f");
-        ImGui::TextDisabled("Controls the height of mountain systems");
+        ImGui::SliderFloat("##mountain_strength", &m_settings.mountainStrength, 2.0f, 16.0f, "%.1f");        ImGui::TextDisabled("Controls the height of mountain systems");
 
         ImGui::Text("SURFACE ROUGHNESS");
         ImGui::SetNextItemWidth(-1.0f);
@@ -1522,7 +1519,7 @@ protected:
             applyModifier(true);
         if (ImGui::Button("Drainage / river valley carving", ImVec2(-1.0f, 36.0f)))
             applyModifier(false);
-        ImGui::TextDisabled("Drainage carving cuts channels and shapes broader valleys around larger rivers.");
+        ImGui::TextDisabled("River channels continue across coastal water to the map edge; land cuts stay above sea level.");
         ImGui::Text("Thermal passes: %u  |  Drainage passes: %u", m_thermalPasses, m_drainagePasses);
 
         ImGui::Spacing();
@@ -1813,7 +1810,27 @@ private:
                     if (style == 0) balancedHeights = layoutA;
                     else if (layoutA == balancedHeights)
                         throw std::runtime_error("Archipelago layout styles produced identical terrain.");
+                    layoutSettings.satelliteSpacingMeters = 0.0f;
+                    const auto tight = readHeights(makeIsland(1337u, layoutSettings));
+                    layoutSettings.satelliteSpacingMeters = 450.0f;
+                    const auto wide = readHeights(makeIsland(1337u, layoutSettings));
+                    if (tight == wide)
+                        throw std::runtime_error("Satellite spacing does not affect a layout.");
                 }
+                IslandSettings smallSatellites{};
+                smallSatellites.satelliteSize = 0.35f;
+                IslandSettings largeSatellites = smallSatellites;
+                largeSatellites.satelliteSize = 1.25f;
+                if (readHeights(makeIsland(1337u, smallSatellites)) ==
+                    readHeights(makeIsland(1337u, largeSatellites)))
+                    throw std::runtime_error("Satellite size does not affect generated islands.");
+                IslandSettings smallMain{};
+                smallMain.landmassSize = 0.30f;
+                IslandSettings largeMain = smallMain;
+                largeMain.landmassSize = 0.90f;
+                if (readHeights(makeIsland(1337u, smallMain)) ==
+                    readHeights(makeIsland(1337u, largeMain)))
+                    throw std::runtime_error("Main-island size does not affect terrain.");
             }
 
             for (const float scale : scales) {
@@ -1856,6 +1873,10 @@ private:
                             !std::all_of(erodedHeightsA.begin(), erodedHeightsA.end(),
                                 [](float value) { return std::isfinite(value); }))
                             throw std::runtime_error("River valley shaping is not deterministic or produced invalid heights.");
+                        const float seaLevel = 0.35f * firstMap.cellSize();
+                        for (std::size_t i = 0; i < heights.size(); ++i)
+                            if (heights[i] > seaLevel && erodedHeightsA[i] <= seaLevel)
+                                throw std::runtime_error("Drainage erosion created a new inland sea-level depression.");
                     }
 
                     const auto climate = computeClimateField(firstMap, climateSettings);
@@ -1906,8 +1927,8 @@ private:
 
             m_validationStatus = std::format(
                 "PASS: {} seed/scale combinations; deterministic terrain, hydrology, climate "
-                "and bathymetry; all layouts distinct and repeatable; river valley shaping valid; "
-                "layer sizes and value domains valid.",
+                "and bathymetry; layout spacing and island-size controls validated; river routing "
+                "reaches map edges without new inland sea-level cuts; layer sizes and value domains valid.",
                 testedMaps);
         } catch (const std::exception& error) {
             m_validationStatus = std::string("FAILED: ") + error.what();
@@ -1982,7 +2003,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.4.0";
+            document["generator_version"] = "1.5.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1998,7 +2019,7 @@ private:
                 {"landmass_size", m_settings.landmassSize},
                 {"satellite_count", m_settings.satelliteCount},
                 {"satellite_spacing_m", m_settings.satelliteSpacingMeters},
-                {"mountain_strength", m_settings.mountainStrength},
+                {"satellite_size", m_settings.satelliteSize},                {"mountain_strength", m_settings.mountainStrength},
                 {"surface_roughness", m_settings.surfaceRoughness},
                 {"layout_style", m_settings.layoutStyle},
                 {"thermal_erosion_passes", m_thermalPasses},
@@ -2040,7 +2061,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.4.0" ||
+                    candidate.at("generator_version") != "1.5.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -2126,6 +2147,7 @@ private:
                m_settings.worldSizeMeters != m_generatedSettings.worldSizeMeters ||
                m_settings.satelliteCount != m_generatedSettings.satelliteCount ||
                m_settings.satelliteSpacingMeters != m_generatedSettings.satelliteSpacingMeters ||
+               m_settings.satelliteSize != m_generatedSettings.satelliteSize ||
                m_settings.mountainStrength != m_generatedSettings.mountainStrength ||
                m_settings.surfaceRoughness != m_generatedSettings.surfaceRoughness ||
                m_settings.layoutStyle != m_generatedSettings.layoutStyle;
