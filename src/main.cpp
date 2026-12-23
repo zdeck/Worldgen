@@ -1629,7 +1629,6 @@ private:
         m_biomePixels = makeBiomeTexture(terrainData.heightmap, m_climateField);
         m_derivedFieldsValid = true;
         m_climateDirty = false;
-        m_cachedBathymetrySeed = m_seed;
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
         m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());
