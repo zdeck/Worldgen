@@ -1033,8 +1033,10 @@ private:
         auto& terrainData = terrain.get<TerrainComponent>();
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
-        m_flowAccumulation = computeFlowField(terrainData.heightmap).accumulation;
+        const auto flowField = computeFlowField(terrainData.heightmap);
+        m_flowAccumulation = flowField.accumulation;
         m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
+        m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
@@ -1065,7 +1067,8 @@ private:
         m_drainagePasses = 0;
         refreshMapTextures(terrain);
         terrainData.texture = m_displayMode == 1 ? "worldgen/bathymetry_map" :
-                              m_displayMode == 2 ? "worldgen/hydrology_map" : "worldgen/slope_map";
+                              m_displayMode == 2 ? "worldgen/hydrology_map" :
+                              m_displayMode == 3 ? "worldgen/watershed_map" : "worldgen/slope_map";
     }
 
     renderer::AssetLibrary m_assets;
