@@ -308,7 +308,11 @@ protected:
 
         const float speed = m_camera.projection.orthoHeight * 0.65f;
         const float dt = static_cast<float>(std::clamp(frameDt, 0.0, 0.05));
-        const bool rDown = in.isKeyDown(Key::R);\n        if (rDown && !m_rWasDown) regenerate(true);\n        m_rWasDown = rDown;\n\n        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
+        const bool rDown = in.isKeyDown(Key::R);
+        if (rDown && !m_rWasDown) regenerate(true);
+        m_rWasDown = rDown;
+
+        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
         if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) m_target.x += speed * dt;
         if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    m_target.z -= speed * dt;
         if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  m_target.z += speed * dt;
@@ -396,7 +400,8 @@ protected:
         ImGui::Text("NAVIGATION");
         ImGui::BulletText("Middle mouse  -  pan");
         ImGui::BulletText("W A S D / arrows  -  move");
-        ImGui::BulletText("Mouse wheel  -  zoom");\n        ImGui::BulletText("R  -  regenerate with next seed");
+        ImGui::BulletText("Mouse wheel  -  zoom");
+        ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
     }
@@ -479,9 +484,9 @@ private:
 
         auto& terrainData = terrain.get<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
-        m_slopePixels = makeSlopeTexture(terrainData.heightmap);
-        m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
-        m_assets.get(m_slopeTexture).generateMips();
+        m_thermalPasses = 0;
+        m_drainagePasses = 0;
+        refreshSlopeTexture(terrain);
         terrainData.texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
     }
 
@@ -495,7 +500,10 @@ private:
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
     std::vector<std::uint8_t> m_slopePixels;
-    bool m_showSlopeColors = true;\n    bool m_rWasDown = false;\n    std::uint32_t m_thermalPasses = 0;\n    std::uint32_t m_drainagePasses = 0;
+    bool m_showSlopeColors = true;
+    bool m_rWasDown = false;
+    std::uint32_t m_thermalPasses = 0;
+    std::uint32_t m_drainagePasses = 0;
 };
 
 } // namespace
