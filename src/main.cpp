@@ -1021,6 +1021,7 @@ protected:
         const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
         m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, climateField);
         m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, climateField);
+        m_biomePixels = makeBiomeTexture(terrainData.heightmap, climateField);
         m_slopeTexture = m_assets.addTexture(
             "worldgen/slope_map",
             rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
@@ -1074,6 +1075,16 @@ protected:
                                   .generateMips = true,
                                   .debugName = "Worldgen windward rainfall"},
                                  m_rainfallPixels.data()));
+
+        m_biomeTexture = m_assets.addTexture(
+            "worldgen/biome_map",
+            rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
+                                  .format = rhi::TextureFormat::SRGB8_Alpha8,
+                                  .filter = rhi::TextureFilter::Linear,
+                                  .wrap = rhi::TextureWrap::ClampToEdge,
+                                  .generateMips = true,
+                                  .debugName = "Worldgen biome classification"},
+                                 m_biomePixels.data()));
 
         Entity light = m_scene.createEntity("Sun");
         light.transform().rotation = glm::quatLookAtRH(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.35f)),
@@ -1223,7 +1234,7 @@ protected:
         ImGui::Text("TERRAIN DISPLAY");
         const char* displayModes[] = {
             "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation",
-            "Watersheds / stream order", "Temperature", "Windward rainfall"};
+            "Watersheds / stream order", "Temperature", "Windward rainfall", "Biomes"};
         if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
             Entity terrain = m_scene.findByName("Generated Island");
             if (terrain.valid() && terrain.has<TerrainComponent>()) {
@@ -1232,7 +1243,8 @@ protected:
                     m_displayMode == 2 ? "worldgen/hydrology_map" :
                     m_displayMode == 3 ? "worldgen/watershed_map" :
                     m_displayMode == 4 ? "worldgen/temperature_map" :
-                    m_displayMode == 5 ? "worldgen/rainfall_map" : "worldgen/slope_map";
+                    m_displayMode == 5 ? "worldgen/rainfall_map" :
+                    m_displayMode == 6 ? "worldgen/biome_map" : "worldgen/slope_map";
             }
         }
         if (m_displayMode == 0) {
@@ -1257,6 +1269,10 @@ protected:
         } else if (m_displayMode == 5) {
             ImGui::TextDisabled("Relative precipitation from upwind ocean moisture.");
             ImGui::TextDisabled("Terrain uplift condenses moisture; lee slopes dry out.");
+        } else if (m_displayMode == 6) {
+            ImGui::TextDisabled("Climate-driven land classification; ocean remains blue.");
+            ImGui::TextDisabled("Tropical forest, seasonal, desert, temperate, boreal,");
+            ImGui::TextDisabled("tundra and alpine regions use distinct colors.");
         }
 
         ImGui::Spacing();
@@ -1375,6 +1391,7 @@ private:
         const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
         m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, climateField);
         m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, climateField);
+        m_biomePixels = makeBiomeTexture(terrainData.heightmap, climateField);
         m_climateDirty = false;
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
@@ -1388,6 +1405,8 @@ private:
         m_assets.get(m_temperatureTexture).generateMips();
         m_assets.get(m_rainfallTexture).uploadLevel(0, m_rainfallPixels.data());
         m_assets.get(m_rainfallTexture).generateMips();
+        m_assets.get(m_biomeTexture).uploadLevel(0, m_biomePixels.data());
+        m_assets.get(m_biomeTexture).generateMips();
     }
 
     void refreshClimateTextures(Entity terrain) {
@@ -1400,6 +1419,9 @@ private:
         m_assets.get(m_temperatureTexture).generateMips();
         m_assets.get(m_rainfallTexture).uploadLevel(0, m_rainfallPixels.data());
         m_assets.get(m_rainfallTexture).generateMips();
+        m_biomePixels = makeBiomeTexture(heightmap, climateField);
+        m_assets.get(m_biomeTexture).uploadLevel(0, m_biomePixels.data());
+        m_assets.get(m_biomeTexture).generateMips();
         m_climateDirty = false;
     }
 
@@ -1431,7 +1453,8 @@ private:
                               m_displayMode == 2 ? "worldgen/hydrology_map" :
                               m_displayMode == 3 ? "worldgen/watershed_map" :
                               m_displayMode == 4 ? "worldgen/temperature_map" :
-                              m_displayMode == 5 ? "worldgen/rainfall_map" : "worldgen/slope_map";
+                              m_displayMode == 5 ? "worldgen/rainfall_map" :
+                              m_displayMode == 6 ? "worldgen/biome_map" : "worldgen/slope_map";
     }
 
     renderer::AssetLibrary m_assets;
@@ -1451,6 +1474,7 @@ private:
     renderer::TextureHandle m_watershedTexture{};
     renderer::TextureHandle m_temperatureTexture{};
     renderer::TextureHandle m_rainfallTexture{};
+    renderer::TextureHandle m_biomeTexture{};
     std::vector<std::uint8_t> m_slopePixels;
     std::vector<float> m_bathymetry;
     std::vector<float> m_flowAccumulation;
@@ -1459,6 +1483,7 @@ private:
     std::vector<std::uint8_t> m_bathymetryPixels;
     std::vector<std::uint8_t> m_temperaturePixels;
     std::vector<std::uint8_t> m_rainfallPixels;
+    std::vector<std::uint8_t> m_biomePixels;
     int m_displayMode = 0;
     bool m_climateDirty = false;
     bool m_rWasDown = false;
