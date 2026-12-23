@@ -5,6 +5,7 @@
 #include <memory>
 #include <numeric>
 #include <vector>
+#include <vector>
 
 #include <imgui.h>
 
@@ -208,6 +209,55 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     return map;
 }
 
+std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
+    const int width = map.samplesX();
+    const int height = map.samplesZ();
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
+
+    // Diagnostic palette: fertile lowlands, exposed earth, then bare rock.
+    constexpr glm::vec3 grass{78.0f, 126.0f, 72.0f};
+    constexpr glm::vec3 earth{132.0f, 119.0f, 101.0f};
+    constexpr glm::vec3 rock{126.0f, 132.0f, 137.0f};
+    constexpr glm::vec3 shore{174.0f, 157.0f, 119.0f};
+    constexpr glm::vec3 highRock{174.0f, 178.0f, 180.0f};
+
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            const float dx = (map.sample(x + 1, z) - map.sample(x - 1, z)) /
+                             (2.0f * map.cellSize());
+            const float dz = (map.sample(x, z + 1) - map.sample(x, z - 1)) /
+                             (2.0f * map.cellSize());
+            const float slopeDegrees = std::atan(std::sqrt(dx * dx + dz * dz)) * 57.29578f;
+
+            glm::vec3 color;
+            if (slopeDegrees < 12.0f) color = grass;
+            else if (slopeDegrees < 32.0f) color = earth;
+            else color = rock;
+
+            const float elevation = map.sample(x, z);
+            if (elevation < 1.0f && slopeDegrees < 18.0f) {
+                const float shoreBlend = std::clamp((1.0f - elevation) / 1.0f, 0.0f, 0.65f);
+                color = glm::mix(color, shore, shoreBlend);
+            } else if (elevation > 13.0f) {
+                const float alpineBlend = std::clamp((elevation - 13.0f) / 9.0f, 0.0f, 0.58f);
+                color = glm::mix(color, highRock, alpineBlend);
+            }
+
+            // Very subtle height bands make broad terraces and ridge elevation
+            // changes easier to read without replacing the slope classification.
+            const float contour = std::abs(std::fmod(std::max(elevation, 0.0f), 4.0f) - 2.0f);
+            if (contour < 0.055f) color *= 0.84f;
+
+            const auto index = static_cast<std::size_t>((z * width + x) * 4);
+            pixels[index + 0] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
+            pixels[index + 1] = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 255.0f));
+            pixels[index + 2] = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 255.0f));
+            pixels[index + 3] = 255;
+        }
+    }
+    return pixels;
+}
+
 class WorldgenApp final : public Application {
 public:
     WorldgenApp() : Application({.window = {.title = "Worldgen 0.4", .width = 1440, .height = 900}}) {}
@@ -221,8 +271,19 @@ protected:
         Entity terrain = m_scene.createEntity("Generated Island");
         auto& terrainData = terrain.add<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
-        terrainData.texture = "white";
-        terrainData.uvScale = 0.04f;
+        terrainData.texture = "worldgen/slope_map";
+        terrainData.uvScale = 1.0f / static_cast<float>(kSamples - 1);
+
+        m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_slopeTexture = m_assets.addTexture(
+            "worldgen/slope_map",
+            rhi::Texture::create({.width = kSamples, .height = kSamples,
+                                  .format = rhi::TextureFormat::SRGB8_Alpha8,
+                                  .filter = rhi::TextureFilter::Linear,
+                                  .wrap = rhi::TextureWrap::ClampToEdge,
+                                  .generateMips = true,
+                                  .debugName = "Worldgen slope classification"},
+                                 m_slopePixels.data()));
 
         Entity light = m_scene.createEntity("Sun");
         light.transform().rotation = glm::quatLookAtRH(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.35f)),
@@ -322,6 +383,18 @@ protected:
 
         ImGui::Spacing();
         ImGui::Separator();
+        ImGui::Text("TERRAIN DISPLAY");
+        if (ImGui::Checkbox("Slope and elevation colors", &m_showSlopeColors)) {
+            Entity terrain = m_scene.findByName("Generated Island");
+            if (terrain.valid() && terrain.has<TerrainComponent>())
+                terrain.get<TerrainComponent>().texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
+        }
+        ImGui::TextDisabled("Green: gentle  |  Brown-grey: moderate");
+        ImGui::TextDisabled("Grey: steep  |  Pale: high elevation");
+        ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
+
+        ImGui::Spacing();
+        ImGui::Separator();
         ImGui::Text("VIEW");
         ImGui::Text("Orthographic zoom");
         ImGui::SetNextItemWidth(-1.0f);
@@ -395,7 +468,12 @@ private:
         if (advanceSeed) ++m_seed;
         Entity terrain = m_scene.findByName("Generated Island");
         if (terrain.valid() && terrain.has<TerrainComponent>())
-            terrain.get<TerrainComponent>().heightmap = makeIsland(m_seed, m_settings);
+            auto& terrainData = terrain.get<TerrainComponent>();
+        terrainData.heightmap = makeIsland(m_seed, m_settings);
+        m_slopePixels = makeSlopeTexture(terrainData.heightmap);
+        m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
+        m_assets.get(m_slopeTexture).generateMips();
+        terrainData.texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
     }
 
     renderer::AssetLibrary m_assets;
@@ -406,6 +484,9 @@ private:
     glm::vec3 m_target{0.0f};
     std::uint32_t m_seed = 42;
     IslandSettings m_settings{};
+    renderer::TextureHandle m_slopeTexture{};
+    std::vector<std::uint8_t> m_slopePixels;
+    bool m_showSlopeColors = true;
 };
 
 } // namespace
