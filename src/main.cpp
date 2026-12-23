@@ -4,6 +4,7 @@
 #include <format>
 #include <filesystem>
 #include <fstream>
+#include <exception>
 #include <random>
 #include <functional>
 #include <memory>
@@ -1680,7 +1681,7 @@ private:
                 m_exportStatus = "Export failed: could not open " + outputPath.string();
                 return;
             }
-            output << document.dump(2) << '\\n';
+            output << document.dump(2) << '\n';
             if (!output) {
                 m_exportStatus = "Export failed while writing " + outputPath.string();
                 return;
