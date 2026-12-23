@@ -2,7 +2,14 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.2.0 — diagnostic and export caching update
+## Current version: 1.3.0 — workflow and usability update
+
+- The control panel can now be resized and repositioned; its size and position persist for the session.
+- Generation controls show a clear dirty-state warning whenever the entered seed or terrain settings differ from the currently displayed map.
+- Export now asks for confirmation before replacing an existing `exports/worldgen_<seed>.json` file.
+- The export schema and geography-generation algorithms are unchanged.
+
+## Previous version: 1.2.0 — diagnostic and export caching update
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
