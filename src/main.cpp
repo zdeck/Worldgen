@@ -98,8 +98,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     for (int i = 0; i < satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
-        const float distance = 0.54f + random01(salt + 102u) * 0.22f;
-        const float radius = (0.11f + random01(salt + 103u) * 0.08f) *
+        const float distance = 0.60f + random01(salt + 102u) * 0.14f;
+        const float radius = (0.15f + random01(salt + 103u) * 0.08f) *
                              (0.85f + settings.landmassSize * 0.20f);
         islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
                            radius, random01(salt + 104u) * 6.2831853f});
@@ -463,7 +463,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.7", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.8", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -521,7 +521,7 @@ protected:
             const glm::vec3 right(std::cos(m_cameraYaw), 0.0f, -std::sin(m_cameraYaw));
             const glm::vec3 forward(std::sin(m_cameraYaw), 0.0f, std::cos(m_cameraYaw));
             m_target -= right * (delta.x * scale * 1.35f);
-            m_target += forward * (delta.y * scale * 1.35f);
+            m_target -= forward * (delta.y * scale * 1.35f);
         }
 
         const float speed = m_camera.projection.orthoHeight * 0.65f;
@@ -561,12 +561,12 @@ protected:
         ImGui::Text("Seed");
         ImGui::SameLine(92.0f);
         ImGui::TextColored(ImVec4(0.96f, 0.80f, 0.42f, 1.0f), "%u", m_seed);
+        ImGui::Text("Map size");
+        ImGui::SameLine(92.0f);
+        ImGui::Text("%.0f x %.0f m", (kSamples - 1) * 1.0f, (kSamples - 1) * 1.0f);
         ImGui::Text("Heightmap");
         ImGui::SameLine(92.0f);
-        ImGui::Text("%d x %d", kSamples, kSamples);
-        ImGui::Text("Terrain");
-        ImGui::SameLine(92.0f);
-        ImGui::Text("Procedural archipelago");
+        ImGui::Text("%d x %d samples", kSamples, kSamples);
         ImGui::EndChild();
 
         ImGui::Spacing();
@@ -633,6 +633,33 @@ protected:
         ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
+
+        // Screen-space scale bar derived from the orthographic camera's world
+        // height. The terrain grid is 1 metre per cell (128 m across).
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        const float worldPerPixel = m_camera.projection.orthoHeight / display.y;
+        const float targetWorldLength = 150.0f * worldPerPixel;
+        const float magnitude = std::pow(10.0f, std::floor(std::log10(targetWorldLength)));
+        const float normalized = targetWorldLength / magnitude;
+        const float scaleMeters = (normalized < 1.5f ? 1.0f :
+                                   normalized < 3.5f ? 2.0f :
+                                   normalized < 7.5f ? 5.0f : 10.0f) * magnitude;
+        const float barPixels = scaleMeters / worldPerPixel;
+        const ImVec2 barEnd(display.x - 32.0f, display.y - 34.0f);
+        const ImVec2 barStart(barEnd.x - barPixels, barEnd.y);
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        const std::string scaleLabel = std::format("{:.0f} m", scaleMeters);
+        const ImVec2 labelSize = ImGui::CalcTextSize(scaleLabel.c_str());
+        draw->AddRectFilled(ImVec2(barStart.x - 10.0f, barStart.y - labelSize.y - 17.0f),
+                            ImVec2(barEnd.x + 10.0f, barEnd.y + 11.0f),
+                            IM_COL32(24, 27, 31, 190), 5.0f);
+        draw->AddText(ImVec2(barEnd.x - labelSize.x, barStart.y - labelSize.y - 12.0f),
+                      IM_COL32(255, 255, 255, 245), scaleLabel.c_str());
+        draw->AddLine(barStart, barEnd, IM_COL32(255, 255, 255, 245), 3.0f);
+        draw->AddLine(ImVec2(barStart.x, barStart.y - 5.0f),
+                      ImVec2(barStart.x, barStart.y + 5.0f), IM_COL32(255, 255, 255, 245), 2.0f);
+        draw->AddLine(ImVec2(barEnd.x, barEnd.y - 5.0f),
+                      ImVec2(barEnd.x, barEnd.y + 5.0f), IM_COL32(255, 255, 255, 245), 2.0f);
     }
 
 private:
