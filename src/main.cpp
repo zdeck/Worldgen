@@ -260,7 +260,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.4", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.5", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -389,8 +389,8 @@ protected:
             if (terrain.valid() && terrain.has<TerrainComponent>())
                 terrain.get<TerrainComponent>().texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
         }
-        ImGui::TextDisabled("Green: gentle  |  Brown-grey: moderate");
-        ImGui::TextDisabled("Grey: steep  |  Pale: high elevation");
+        ImGui::TextDisabled("Green: 0-12 deg  |  Brown-grey: 12-32 deg");
+        ImGui::TextDisabled("Grey: over 32 deg  |  Pale: high elevation");
         ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
 
         ImGui::Spacing();
