@@ -100,7 +100,7 @@ glm::vec3 biomeColor(Biome biome) {
     }
 }
 
-std::vector<std::uint8_t> makeBiomeTexture(
+std::vector<std::uint8_t> makeBiomeTextureReference(
     const world::Heightmap& map, const ClimateField& climate) {
     constexpr int scale = 4;
     const float seaLevel = 0.35f * map.cellSize();
@@ -158,6 +158,85 @@ std::vector<std::uint8_t> makeBiomeTexture(
             }
 
             const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
+            pixels[pixel] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
+            pixels[pixel + 1] = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 255.0f));
+            pixels[pixel + 2] = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 255.0f));
+            pixels[pixel + 3] = 255;
+        }
+    }
+    return pixels;
+}
+
+
+std::vector<std::uint8_t> makeBiomeTexture(
+    const world::Heightmap& map, const ClimateField& climate) {
+    constexpr int scale = 4;
+    constexpr int transitionOffset = 5; // 1.25 source cells at 4x diagnostic resolution.
+    const float seaLevel = 0.35f * map.cellSize();
+    const int gridWidth = map.cellsX() + 1;
+    const int width = map.cellsX() * scale + 1;
+    const int height = map.cellsZ() * scale + 1;
+    const std::size_t sampleCount = static_cast<std::size_t>(width * height);
+    std::vector<std::uint8_t> pixels(sampleCount * 4);
+
+    const auto interpolate = [&](const std::vector<float>& values, float gx, float gz) {
+        const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
+        const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
+        const int x0 = static_cast<int>(x), z0 = static_cast<int>(z);
+        const int x1 = std::min(x0 + 1, gridWidth - 1);
+        const int z1 = std::min(z0 + 1, gridWidth - 1);
+        const float tx = x - static_cast<float>(x0), tz = z - static_cast<float>(z0);
+        const auto at = [&](int ix, int iz) {
+            return values[static_cast<std::size_t>(iz * gridWidth + ix)];
+        };
+        return std::lerp(std::lerp(at(x0, z0), at(x1, z0), tx),
+                         std::lerp(at(x0, z1), at(x1, z1), tx), tz);
+    };
+
+    // The 1.25-cell blend offsets map to exact five-pixel offsets at 4x.
+    // Cache each diagnostic-grid sample once; the reference path evaluated
+    // these same elevation and climate samples repeatedly for adjacent pixels.
+    std::vector<float> elevations(sampleCount);
+    std::vector<float> temperatures(sampleCount);
+    std::vector<float> rainfall(sampleCount);
+    for (int z = 0; z < height; ++z) {
+        const float gz = static_cast<float>(z) / scale;
+        for (int x = 0; x < width; ++x) {
+            const float gx = static_cast<float>(x) / scale;
+            const auto index = static_cast<std::size_t>(z * width + x);
+            elevations[index] = map.heightAt(
+                glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+            temperatures[index] = interpolate(climate.temperatureC, gx, gz);
+            rainfall[index] = interpolate(climate.rainfallIndex, gx, gz);
+        }
+    }
+
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            const auto centerIndex = static_cast<std::size_t>(z * width + x);
+            glm::vec3 color{48.0f, 83.0f, 112.0f};
+            if (elevations[centerIndex] > seaLevel) {
+                glm::vec3 blended{0.0f};
+                float totalWeight = 0.0f;
+                for (int oz = -1; oz <= 1; ++oz) {
+                    for (int ox = -1; ox <= 1; ++ox) {
+                        const int sx = std::clamp(x + ox * transitionOffset, 0, width - 1);
+                        const int sz = std::clamp(z + oz * transitionOffset, 0, height - 1);
+                        const auto sampleIndex = static_cast<std::size_t>(sz * width + sx);
+                        const float sampleElevation = elevations[sampleIndex];
+                        if (sampleElevation <= seaLevel) continue;
+
+                        const float weight = (ox == 0 && oz == 0) ? 4.0f :
+                                             (ox == 0 || oz == 0) ? 2.0f : 1.0f;
+                        blended += biomeColor(classifyBiome(
+                            temperatures[sampleIndex], rainfall[sampleIndex], sampleElevation)) * weight;
+                        totalWeight += weight;
+                    }
+                }
+                if (totalWeight > 0.0f) color = blended / totalWeight;
+            }
+
+            const auto pixel = centerIndex * 4;
             pixels[pixel] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
             pixels[pixel + 1] = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 255.0f));
             pixels[pixel + 2] = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 255.0f));
@@ -1119,7 +1198,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.1.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.2.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1134,18 +1213,19 @@ protected:
         terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * terrainData.heightmap.cellSize());
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
-        const auto flowField = computeFlowField(terrainData.heightmap);
-        m_flowAccumulation = flowField.streamAccumulation;
+        m_flowField = computeFlowField(terrainData.heightmap);
+        m_derivedFieldsValid = true;
+        m_flowAccumulation = m_flowField.streamAccumulation;
         m_hydrologyPixels = makeHydrologyTexture(
             terrainData.heightmap, m_flowAccumulation, m_slopePixels);
         m_watershedPixels = makeWatershedTexture(
-            terrainData.heightmap, flowField, m_slopePixels);
+            terrainData.heightmap, m_flowField, m_slopePixels);
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
-        const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
-        m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, climateField);
-        m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, climateField);
-        m_biomePixels = makeBiomeTexture(terrainData.heightmap, climateField);
+        m_climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
+        m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, m_climateField);
+        m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, m_climateField);
+        m_biomePixels = makeBiomeTexture(terrainData.heightmap, m_climateField);
         m_slopeTexture = m_assets.addTexture(
             "worldgen/slope_map",
             rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
@@ -1547,6 +1627,7 @@ private:
         m_rainfallPixels = makeRainfallTexture(terrainData.heightmap, climateField);
         m_biomePixels = makeBiomeTexture(terrainData.heightmap, climateField);
         m_climateDirty = false;
+        m_cachedBathymetrySeed = m_seed;
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
         m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());
@@ -1566,14 +1647,14 @@ private:
     void refreshClimateTextures(Entity terrain) {
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
-        const auto climateField = computeClimateField(heightmap, m_climateSettings);
+        m_climateField = computeClimateField(heightmap, m_climateSettings);
         m_temperaturePixels = makeTemperatureTexture(heightmap, climateField);
         m_rainfallPixels = makeRainfallTexture(heightmap, climateField);
         m_assets.get(m_temperatureTexture).uploadLevel(0, m_temperaturePixels.data());
         m_assets.get(m_temperatureTexture).generateMips();
         m_assets.get(m_rainfallTexture).uploadLevel(0, m_rainfallPixels.data());
         m_assets.get(m_rainfallTexture).generateMips();
-        m_biomePixels = makeBiomeTexture(heightmap, climateField);
+        m_biomePixels = makeBiomeTexture(heightmap, m_climateField);
         m_assets.get(m_biomeTexture).uploadLevel(0, m_biomePixels.data());
         m_assets.get(m_biomeTexture).generateMips();
         m_climateDirty = false;
@@ -1636,6 +1717,13 @@ private:
                         climate.rainfallIndex != repeatedClimate.rainfallIndex)
                         throw std::runtime_error("Climate output is not deterministic.");
 
+                    if (seedIndex == 0) {
+                        const auto referenceBiome = makeBiomeTextureReference(firstMap, climate);
+                        const auto optimizedBiome = makeBiomeTexture(firstMap, climate);
+                        if (referenceBiome != optimizedBiome)
+                            throw std::runtime_error("Optimized biome texture differs from the reference output.");
+                    }
+
                     const auto bathymetry = makeBathymetry(firstMap, seeds[seedIndex]);
                     const auto repeatedBathymetry = makeBathymetry(repeatedMap, seeds[seedIndex]);
                     if (bathymetry != repeatedBathymetry)
@@ -1689,9 +1777,24 @@ private:
             const int width = map.cellsX() + 1;
             const int height = map.cellsZ() + 1;
             const float seaLevel = 0.35f * map.cellSize();
-            const auto flow = computeFlowField(map);
-            const auto climate = computeClimateField(map, m_climateSettings);
-            const auto bathymetry = makeBathymetry(map, m_seed);
+            if (!m_derivedFieldsValid) {
+                m_flowField = computeFlowField(map);
+                m_climateField = computeClimateField(map, m_climateSettings);
+                m_bathymetry = makeBathymetry(map, m_seed);
+                m_cachedBathymetrySeed = m_seed;
+                m_derivedFieldsValid = true;
+            }
+            if (m_climateDirty) {
+                m_climateField = computeClimateField(map, m_climateSettings);
+                m_climateDirty = false;
+            }
+            if (m_cachedBathymetrySeed != m_seed) {
+                m_bathymetry = makeBathymetry(map, m_seed);
+                m_cachedBathymetrySeed = m_seed;
+            }
+            const auto& flow = m_flowField;
+            const auto& climate = m_climateField;
+            const auto& bathymetry = m_bathymetry;
 
             json elevation = json::array();
             json depth = json::array();
@@ -1729,7 +1832,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.1.0";
+            document["generator_version"] = "1.2.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1786,7 +1889,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.1.0" ||
+                    candidate.at("generator_version") != "1.2.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -1911,6 +2014,10 @@ private:
     std::vector<std::uint8_t> m_slopePixels;
     std::vector<float> m_bathymetry;
     std::vector<float> m_flowAccumulation;
+    FlowField m_flowField;
+    ClimateField m_climateField;
+    bool m_derivedFieldsValid = false;
+    std::uint32_t m_cachedBathymetrySeed = 0;
     std::vector<std::uint8_t> m_hydrologyPixels;
     std::vector<std::uint8_t> m_watershedPixels;
     std::vector<std::uint8_t> m_bathymetryPixels;
