@@ -212,7 +212,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const float cellSize = settings.worldSizeMeters / static_cast<float>(kSamples - 1);
     world::Heightmap map(kSamples, kSamples, cellSize);
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
-    std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
     // Build seed-specific geological features and island placement once per generation.
     const auto random01 = [seed](std::uint32_t salt) {
@@ -297,6 +296,20 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         });
     }
 
+    struct BasinFeature { float centerX, centerZ, radius, strength; };
+    const int basinCount = 1 + static_cast<int>((geology >> 17) % 2u);
+    std::vector<BasinFeature> basins;
+    basins.reserve(static_cast<std::size_t>(basinCount));
+    for (int i = 0; i < basinCount; ++i) {
+        const std::uint32_t salt = 0x27d4eb2du * static_cast<std::uint32_t>(i + 1);
+        basins.push_back({
+            (random01(salt + 61u) - 0.5f) * 0.48f,
+            (random01(salt + 62u) - 0.5f) * 0.48f,
+            0.18f + random01(salt + 63u) * 0.16f,
+            0.35f + random01(salt + 64u) * 0.55f
+        });
+    }
+
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
             const float nx = (static_cast<float>(x) - center) / center;
@@ -376,15 +389,11 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
             // Broad, shallow depressions create interior lowlands between uplifts.
             float basinField = 0.0f;
-            const int basinCount = 1 + static_cast<int>((geology >> 17) % 2u);
-            for (int i = 0; i < basinCount; ++i) {
-                const std::uint32_t salt = 0x27d4eb2du * static_cast<std::uint32_t>(i + 1);
-                const float bx = (random01(salt + 61u) - 0.5f) * 0.48f;
-                const float bz = (random01(salt + 62u) - 0.5f) * 0.48f;
-                const float radius = 0.18f + random01(salt + 63u) * 0.16f;
-                const float distance = (dx - bx) * (dx - bx) + (dz - bz) * (dz - bz);
-                basinField += (0.35f + random01(salt + 64u) * 0.55f) *
-                              std::exp(-distance / (2.0f * radius * radius));
+            for (const auto& basin : basins) {
+                const float distance = (dx - basin.centerX) * (dx - basin.centerX) +
+                                       (dz - basin.centerZ) * (dz - basin.centerZ);
+                basinField += basin.strength *
+                              std::exp(-distance / (2.0f * basin.radius * basin.radius));
             }
 
             const float lowland = std::max(0.15f, 1.25f + broad * 1.8f -
@@ -393,7 +402,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float elevation = mask * std::max(0.0f, lowland +
                 geologicalRelief * settings.mountainStrength) * map.cellSize();
             map.setSample(x, z, elevation);
-            heights[static_cast<std::size_t>(z * kSamples + x)] = elevation;
         }
     }
 
@@ -690,14 +698,15 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 }
 
 std::vector<std::uint8_t> makeHydrologyTexture(
-    const world::Heightmap& map, const std::vector<float>& accumulation) {
+    const world::Heightmap& map, const std::vector<float>& accumulation,
+    const std::vector<std::uint8_t>& slopePixels) {
     constexpr int scale = 4;
     const float seaLevel = 0.35f * map.cellSize();
     constexpr float riverThreshold = 24.0f;
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
     const int height = map.cellsZ() * scale + 1;
-    auto pixels = makeSlopeTexture(map);
+    auto pixels = slopePixels;
     const auto flowAt = [&](float gx, float gz) {
         const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
         const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
@@ -735,11 +744,12 @@ std::vector<std::uint8_t> makeHydrologyTexture(
 }
 
 std::vector<std::uint8_t> makeWatershedTexture(
-    const world::Heightmap& map, const FlowField& field) {
+    const world::Heightmap& map, const FlowField& field,
+    const std::vector<std::uint8_t>& slopePixels) {
     constexpr int scale=4;
     const int gridWidth=map.cellsX()+1;
     const int width=map.cellsX()*scale+1,height=map.cellsZ()*scale+1;
-    auto pixels=makeSlopeTexture(map);
+    auto pixels=slopePixels;
     const auto at=[&](const auto& values,int x,int z) {
         return values[static_cast<std::size_t>(z*gridWidth+x)];
     };
@@ -1109,7 +1119,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.0.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.1.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1126,8 +1136,10 @@ protected:
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         const auto flowField = computeFlowField(terrainData.heightmap);
         m_flowAccumulation = flowField.streamAccumulation;
-        m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
-        m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
+        m_hydrologyPixels = makeHydrologyTexture(
+            terrainData.heightmap, m_flowAccumulation, m_slopePixels);
+        m_watershedPixels = makeWatershedTexture(
+            terrainData.heightmap, flowField, m_slopePixels);
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
@@ -1525,8 +1537,10 @@ private:
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         const auto flowField = computeFlowField(terrainData.heightmap);
         m_flowAccumulation = flowField.streamAccumulation;
-        m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
-        m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
+        m_hydrologyPixels = makeHydrologyTexture(
+            terrainData.heightmap, m_flowAccumulation, m_slopePixels);
+        m_watershedPixels = makeWatershedTexture(
+            terrainData.heightmap, flowField, m_slopePixels);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         const auto climateField = computeClimateField(terrainData.heightmap, m_climateSettings);
         m_temperaturePixels = makeTemperatureTexture(terrainData.heightmap, climateField);
@@ -1715,7 +1729,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.0.0";
+            document["generator_version"] = "1.1.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1772,7 +1786,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.0.0" ||
+                    candidate.at("generator_version") != "1.1.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
