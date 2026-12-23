@@ -408,7 +408,11 @@ void applyThermalErosion(world::Heightmap& map) {
 }
 
 struct FlowField {
+    // MFD accumulation is retained for terrain erosion.
     std::vector<float> accumulation;
+    // D8 accumulation supplies a single connected channel network for
+    // stream ordering, watershed outlets and the river diagnostic.
+    std::vector<float> streamAccumulation;
     std::vector<float> localSlope;
     std::vector<std::uint8_t> ocean;
     std::vector<std::uint8_t> streamOrder;
@@ -511,11 +515,23 @@ FlowField computeFlowField(const world::Heightmap& map) {
         }
     }
 
-    // Strahler stream order uses a deterministic steepest-descent backbone,
-    // while catchment accumulation and erosion continue using MFD routing.
+    // Accumulate a single-flow (D8) discharge along the same receiver
+    // backbone used for Strahler ordering. MFD accumulation remains separate
+    // for erosion; mixing MFD thresholds with D8 topology caused channels to
+    // appear/disappear between tributaries and their downstream mouths.
+    std::vector<float> streamAccumulation(count, 1.0f);
+    for(const std::size_t index:order) {
+        if(ocean[index]) continue;
+        const auto downstream=receiver[index];
+        if(downstream<count)
+            streamAccumulation[downstream]+=streamAccumulation[index];
+    }
+
+    // Strahler order and stream threshold now use the same D8 network, so a
+    // qualifying tributary remains connected through its downstream channel.
     std::vector<std::uint8_t> streamOrder(count,0),maxIncomingOrder(count,0),maxOrderCount(count,0);
     for(const std::size_t index:order) {
-        if(ocean[index]||flow[index]<kStreamThreshold) continue;
+        if(ocean[index]||streamAccumulation[index]<kStreamThreshold) continue;
         streamOrder[index]=static_cast<std::uint8_t>(
             maxIncomingOrder[index]+(maxOrderCount[index]>=2?1:0));
         if(streamOrder[index]==0) streamOrder[index]=1;
@@ -530,21 +546,22 @@ FlowField computeFlowField(const world::Heightmap& map) {
         }
     }
 
-    // Each sufficiently large river mouth defines a catchment basin. Labels
-    // propagate from downstream to upstream along the same drainage backbone.
+    // Delineate basins only where a threshold-qualified D8 channel actually
+    // enters ocean. Propagation follows that exact receiver network upstream.
     std::vector<std::uint16_t> watershed(count,0);
     std::vector<std::size_t> downstreamFirst=order;
     std::reverse(downstreamFirst.begin(),downstreamFirst.end());
     for(const std::size_t index:downstreamFirst) {
         if(ocean[index]) continue;
         const auto downstream=receiver[index];
-        if(downstream<count&&ocean[downstream]&&flow[index]>=kStreamThreshold)
+        if(downstream<count&&ocean[downstream]&&
+           streamAccumulation[index]>=kStreamThreshold)
             watershed[index]=static_cast<std::uint16_t>(index+1);
         else if(downstream<count)
             watershed[index]=watershed[downstream];
     }
-    return {std::move(flow),std::move(localSlope),std::move(ocean),
-            std::move(streamOrder),std::move(watershed)};
+    return {std::move(flow),std::move(streamAccumulation),std::move(localSlope),
+            std::move(ocean),std::move(streamOrder),std::move(watershed)};
 }
 
 void applyDrainageErosion(world::Heightmap& map) {
@@ -1054,7 +1071,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.2", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.17.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1070,7 +1087,7 @@ protected:
 
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         const auto flowField = computeFlowField(terrainData.heightmap);
-        m_flowAccumulation = flowField.accumulation;
+        m_flowAccumulation = flowField.streamAccumulation;
         m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
         m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
