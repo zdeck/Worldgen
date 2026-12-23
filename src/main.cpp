@@ -376,7 +376,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
         float radius = baseRadius * settings.satelliteSize;
         const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
-        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
+        const float baseDistance = std::max(0.025f, mainRadius + radius + spacing + spacingJitter);
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
