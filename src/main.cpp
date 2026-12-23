@@ -2,6 +2,8 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <functional>
 #include <memory>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -21,6 +24,7 @@ namespace {
 
 using namespace crease;
 using namespace crease::scene;
+using json = nlohmann::json;
 
 constexpr int kSamples = 129;
 
@@ -1100,7 +1104,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.21.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.22.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1351,6 +1355,14 @@ protected:
 
         ImGui::Spacing();
         ImGui::Separator();
+        ImGui::Text("GEOGRAPHY EXPORT");
+        ImGui::TextDisabled("Native-resolution terrain, hydrology, climate and biome data.");
+        if (ImGui::Button("Export geography JSON", ImVec2(-1.0f, 36.0f)))
+            exportGeography(terrainEntity());
+        if (!m_exportStatus.empty()) ImGui::TextWrapped("%s", m_exportStatus.c_str());
+
+        ImGui::Spacing();
+        ImGui::Separator();
         ImGui::Text("TERRAIN DISPLAY");
         const char* displayModes[] = {
             "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation",
@@ -1558,6 +1570,127 @@ private:
         refreshMapTextures(terrain);
     }
 
+    void exportGeography(Entity terrain) {
+        if (!terrain.valid() || !terrain.has<TerrainComponent>()) {
+            m_exportStatus = "Export failed: no generated terrain is available.";
+            return;
+        }
+
+        try {
+            const auto& map = terrain.get<TerrainComponent>().heightmap;
+            const int width = map.cellsX() + 1;
+            const int height = map.cellsZ() + 1;
+            const float seaLevel = 0.35f * map.cellSize();
+            const auto flow = computeFlowField(map);
+            const auto climate = computeClimateField(map, m_climateSettings);
+            const auto bathymetry = makeBathymetry(map, m_seed);
+
+            json elevation = json::array();
+            json depth = json::array();
+            json land = json::array();
+            json discharge = json::array();
+            json streamOrder = json::array();
+            json watershed = json::array();
+            json temperature = json::array();
+            json rainfall = json::array();
+            json biome = json::array();
+
+            // Every layer uses the same row-major layout: z rows, x columns.
+            // Values are sampled at the native heightmap vertices, not at the
+            // higher-resolution diagnostic texture density.
+            for (int z = 0; z < height; ++z) {
+                for (int x = 0; x < width; ++x) {
+                    const auto index = static_cast<std::size_t>(z * width + x);
+                    const float heightMeters = map.sample(x, z);
+                    const bool isLand = heightMeters > seaLevel;
+                    elevation.push_back(heightMeters);
+                    depth.push_back(bathymetry[index]);
+                    land.push_back(isLand ? 1 : 0);
+                    discharge.push_back(flow.streamAccumulation[index]);
+                    streamOrder.push_back(flow.streamOrder[index]);
+                    watershed.push_back(flow.watershed[index]);
+                    temperature.push_back(climate.temperatureC[index]);
+                    rainfall.push_back(climate.rainfallIndex[index]);
+                    biome.push_back(isLand
+                        ? static_cast<std::uint8_t>(classifyBiome(
+                            climate.temperatureC[index], climate.rainfallIndex[index], heightMeters))
+                        : 255);
+                }
+            }
+
+            json document;
+            document["format"] = "worldgen-geography";
+            document["format_version"] = 1;
+            document["generator_version"] = "0.22.0";
+            document["seed"] = m_seed;
+            document["grid"] = {
+                {"width_samples", width},
+                {"height_samples", height},
+                {"cell_size_m", map.cellSize()},
+                {"world_width_m", static_cast<float>(map.cellsX()) * map.cellSize()},
+                {"world_height_m", static_cast<float>(map.cellsZ()) * map.cellSize()},
+                {"sea_level_m", seaLevel},
+                {"layout", "row-major; z increases by row, x increases within each row"}
+            };
+            document["generation_settings"] = {
+                {"world_size_m", m_settings.worldSizeMeters},
+                {"landmass_size", m_settings.landmassSize},
+                {"satellite_count", m_settings.satelliteCount},
+                {"satellite_spacing_m", m_settings.satelliteSpacingMeters},
+                {"mountain_strength", m_settings.mountainStrength},
+                {"surface_roughness", m_settings.surfaceRoughness},
+                {"thermal_erosion_passes", m_thermalPasses},
+                {"drainage_erosion_passes", m_drainagePasses}
+            };
+            document["climate_settings"] = {
+                {"latitude_degrees", m_climateSettings.latitudeDegrees},
+                {"wind_direction_degrees", m_climateSettings.windDirectionDegrees},
+                {"wind_strength", m_climateSettings.windStrength}
+            };
+            document["biome_ids"] = {
+                {"tropical_rainforest", 0},
+                {"tropical_seasonal", 1},
+                {"hot_desert", 2},
+                {"temperate_forest", 3},
+                {"temperate_grassland", 4},
+                {"dry_shrubland", 5},
+                {"boreal_forest", 6},
+                {"tundra", 7},
+                {"alpine", 8},
+                {"ocean", 255}
+            };
+            document["layers"] = {
+                {"elevation_m", std::move(elevation)},
+                {"bathymetry_depth_m", std::move(depth)},
+                {"land_mask", std::move(land)},
+                {"stream_accumulation_d8", std::move(discharge)},
+                {"stream_order_strahler", std::move(streamOrder)},
+                {"watershed_id", std::move(watershed)},
+                {"temperature_c", std::move(temperature)},
+                {"rainfall_index", std::move(rainfall)},
+                {"biome_id", std::move(biome)}
+            };
+
+            const std::filesystem::path exportDirectory = "exports";
+            std::filesystem::create_directories(exportDirectory);
+            const auto outputPath = exportDirectory /
+                std::format("worldgen_{}.json", m_seed);
+            std::ofstream output(outputPath, std::ios::binary | std::ios::trunc);
+            if (!output) {
+                m_exportStatus = "Export failed: could not open " + outputPath.string();
+                return;
+            }
+            output << document.dump(2) << '\\n';
+            if (!output) {
+                m_exportStatus = "Export failed while writing " + outputPath.string();
+                return;
+            }
+            m_exportStatus = "Exported " + outputPath.string();
+        } catch (const std::exception& error) {
+            m_exportStatus = std::string("Export failed: ") + error.what();
+        }
+    }
+
     std::uint32_t makeRandomSeed() {
         std::random_device device;
         std::seed_seq sequence{device(), device(), device(), device()};
@@ -1618,6 +1751,7 @@ private:
     std::vector<std::uint8_t> m_biomePixels;
     int m_displayMode = 0;
     bool m_climateDirty = false;
+    std::string m_exportStatus;
     bool m_rWasDown = false;
     std::uint32_t m_thermalPasses = 0;
     std::uint32_t m_drainagePasses = 0;
