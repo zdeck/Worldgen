@@ -42,6 +42,99 @@ struct ClimateField {
     std::vector<float> rainfallIndex;
 };
 
+enum class Biome : std::uint8_t {
+    TropicalRainforest,
+    TropicalSeasonal,
+    HotDesert,
+    TemperateForest,
+    TemperateGrassland,
+    DryShrubland,
+    BorealForest,
+    Tundra,
+    Alpine,
+    Count
+};
+
+Biome classifyBiome(float temperatureC, float rainfall, float elevation) {
+    if (elevation >= 1800.0f) return Biome::Alpine;
+    if (temperatureC <= -2.0f) return Biome::Tundra;
+    if (temperatureC <= 5.0f) return rainfall >= 24.0f ? Biome::BorealForest : Biome::Tundra;
+    if (rainfall < 8.0f) return Biome::HotDesert;
+    if (temperatureC >= 22.0f) {
+        if (rainfall >= 42.0f) return Biome::TropicalRainforest;
+        if (rainfall >= 20.0f) return Biome::TropicalSeasonal;
+        return Biome::DryShrubland;
+    }
+    if (temperatureC >= 10.0f) {
+        if (rainfall >= 25.0f) return Biome::TemperateForest;
+        if (rainfall >= 12.0f) return Biome::TemperateGrassland;
+        return Biome::DryShrubland;
+    }
+    if (rainfall >= 22.0f) return Biome::BorealForest;
+    return Biome::TemperateGrassland;
+}
+
+glm::vec3 biomeColor(Biome biome) {
+    switch (biome) {
+    case Biome::TropicalRainforest: return {35.0f, 112.0f, 67.0f};
+    case Biome::TropicalSeasonal:   return {113.0f, 151.0f, 65.0f};
+    case Biome::HotDesert:          return {205.0f, 166.0f, 100.0f};
+    case Biome::TemperateForest:    return {65.0f, 125.0f, 83.0f};
+    case Biome::TemperateGrassland: return {174.0f, 174.0f, 103.0f};
+    case Biome::DryShrubland:       return {164.0f, 139.0f, 91.0f};
+    case Biome::BorealForest:       return {83.0f, 119.0f, 111.0f};
+    case Biome::Tundra:             return {157.0f, 164.0f, 157.0f};
+    case Biome::Alpine:             return {190.0f, 190.0f, 185.0f};
+    default:                        return {48.0f, 83.0f, 112.0f};
+    }
+}
+
+std::vector<std::uint8_t> makeBiomeTexture(
+    const world::Heightmap& map, const ClimateField& climate) {
+    constexpr int scale = 4;
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    const int gridWidth = map.cellsX() + 1;
+    const int width = map.cellsX() * scale + 1;
+    const int height = map.cellsZ() * scale + 1;
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
+
+    const auto interpolate = [&](const std::vector<float>& values, float gx, float gz) {
+        const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
+        const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
+        const int x0 = static_cast<int>(x), z0 = static_cast<int>(z);
+        const int x1 = std::min(x0 + 1, gridWidth - 1);
+        const int z1 = std::min(z0 + 1, gridWidth - 1);
+        const float tx = x - static_cast<float>(x0), tz = z - static_cast<float>(z0);
+        const auto at = [&](int ix, int iz) {
+            return values[static_cast<std::size_t>(iz * gridWidth + ix)];
+        };
+        return std::lerp(std::lerp(at(x0, z0), at(x1, z0), tx),
+                         std::lerp(at(x0, z1), at(x1, z1), tx), tz);
+    };
+
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            const float gx = static_cast<float>(x) / scale;
+            const float gz = static_cast<float>(z) / scale;
+            const float elevation = map.heightAt(
+                glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+            glm::vec3 color{48.0f, 83.0f, 112.0f};
+            if (elevation > seaLevel) {
+                const float temperature = interpolate(climate.temperatureC, gx, gz);
+                const float rainfall = interpolate(climate.rainfallIndex, gx, gz);
+                color = biomeColor(classifyBiome(temperature, rainfall, elevation));
+            }
+            const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
+            pixels[pixel] = static_cast<std::uint8_t>(color.r);
+            pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
+            pixels[pixel + 2] = static_cast<std::uint8_t>(color.b);
+            pixels[pixel + 3] = 255;
+        }
+    }
+    return pixels;
+}
+
+
 std::uint32_t mixBits(std::uint32_t x) {
     x ^= x >> 16;
     x *= 0x7feb352du;
