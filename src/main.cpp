@@ -845,7 +845,7 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
     constexpr float seaLevel = 0.35f * kElevationScale;
     constexpr float kMetersPerDegreeLatitude = 111320.0f;
     constexpr int kWindTraceSamples = 64;
-    constexpr float kBaseCondensation = 0.018f;
+    constexpr float kBaseCondensation = 0.0035f;
     constexpr float kOrographicCondensation = 0.85f;
     constexpr float kMoistureRainout = 0.70f;
     constexpr float kEvaporationRecharge = 0.0012f;
@@ -916,7 +916,9 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
                     kBaseCondensation +
                         uplift * settings.windStrength * kOrographicCondensation,
                     0.0f, 0.58f);
-                // Orographic precipitation removes moisture; weak surface
+                // Only a small fraction of background moisture condenses per sample;
+                // stronger terrain uplift adds the dominant directional rainout.
+                // Weak surface
                 // recharge represents evaporation during the land crossing.
                 humidity = std::clamp(
                     humidity * (1.0f - condensation * kMoistureRainout) +
@@ -942,7 +944,7 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
             }
             const float localUplift = std::max(0.0f, elevation - upwindElevation) /
                                       (static_cast<float>(kLocalLiftSamples) * cellSize);
-            constexpr float kBackgroundPrecipitation = 0.10f;
+            constexpr float kBackgroundPrecipitation = 0.16f;
             const float localCondensation = std::clamp(
                 kBackgroundPrecipitation +
                     localUplift * settings.windStrength * kOrographicCondensation,
@@ -1053,7 +1055,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.2", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
