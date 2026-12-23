@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.19.0 — connected river networks and watershed outlets and biome transitions
+## Current version: 0.21.0 — configurable island scale and random seed generation
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -31,7 +31,7 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 - A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
 - Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
-- 4,096 × 4,096 m map dimensions (4.096 km per side), with 32 m sample spacing.
+- Configurable square world dimensions from 128 × 128 m to 4,096 × 4,096 m, with a fixed 129 × 129 heightmap. Sample spacing and vertical terrain scale adjust together.
 
 Bathymetry is currently a generated data layer held separately from the terrain heightmap. Its shelf widths and depth profile are first-pass parameters for inspection and calibration, not a physical ocean simulation.
 
@@ -78,8 +78,8 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 | Middle mouse drag | Pan (drag direction follows the cursor) |
 | WASD / arrow keys | Pan |
 | Mouse wheel | Zoom |
-| R | Regenerate with the next seed |
-| Generation panel | Edit seed and terrain settings, then generate |
+| R | Regenerate with a random seed |
+| Generation panel | Edit seed, island scale and terrain settings, then generate |
 | Map display | Switch between terrain, ocean bathymetry, river-network and watershed diagnostics |
 | Thermal erosion | Apply one talus-relaxation pass |
 | Drainage / river carving | Apply one flow-routing and incision pass |
@@ -90,10 +90,8 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 
 Remaining progression:
 
-1. Refine biome transitions and classification boundaries using the existing climate fields.
-2. Define and document a game-neutral geography export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
-3. Establish a documented, game-neutral export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
-4. Add deterministic multi-seed validation and export/import integrity tests.
+1. Define and document a game-neutral geography export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
+2. Add deterministic multi-seed validation and export/import integrity tests.
 
 ## Current limitations
 
