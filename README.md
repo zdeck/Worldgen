@@ -2,15 +2,16 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current milestone: 0.6 — geological variety
+## Current milestone: 0.7 — archipelago foundations
 
-- Seeded irregular island coastline using domain-warped fractal value noise.
-- Seed-specific combinations of independent mountain ranges, broad massifs, volcanic cones and interior basins.
+- Seeded archipelago layouts with one primary island and several smaller satellite islands.
+- Independent island coastlines with irregular coves and points.
+- Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
 - Slope/elevation diagnostic coloring.
-- Orthographic isometric viewer with pan and zoom.
+- Orthographic camera with orbit, pan and zoom.
 
-The terrain generator is code-first: geological features are generated from the seed rather than selected from hand-authored island meshes or fixed templates.
+The terrain generator is code-first: island placement and geological features are generated from the seed rather than selected from hand-authored maps.
 
 ## Requirements
 
@@ -49,6 +50,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 | Input | Action |
 |---|---|
+| Right mouse drag | Orbit around the archipelago |
 | Middle mouse drag | Pan |
 | WASD / arrow keys | Pan |
 | Mouse wheel | Zoom |
@@ -63,14 +65,15 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 
 Planned progression:
 
-1. Improve geological variety and terrain formation.
-2. Expand erosion, watersheds and coastal processes.
-3. Generate multi-island archipelagos and ocean bathymetry.
+1. Improve archipelago placement and island-scale geological variation.
+2. Add ocean bathymetry, continental shelves and coastal processes.
+3. Expand watersheds and erosion beyond the current prototype modifiers.
 4. Add tectonic and climate systems.
 5. Establish stable import/export and automated generation tests.
 
 ## Current limitations
 
-- The viewer currently generates one island, not a complete archipelago.
-- The terrain is a procedural heightfield, not a full tectonic or sediment-transport simulation.
+- The viewer currently renders a heightfield archipelago; ocean bathymetry is not yet represented as a separate data layer.
+- Island elevations are not yet calibrated against a settlement-friendly sea-level distribution.
+- The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
