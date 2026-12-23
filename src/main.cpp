@@ -717,7 +717,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.12.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.12.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
