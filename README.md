@@ -2,14 +2,16 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current milestone: 0.7 — archipelago foundations
+## Current milestone: 0.8 — scale and navigation
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
 - Slope/elevation diagnostic coloring.
-- Orthographic camera with orbit, pan and zoom.
+- Orthographic camera with orbit, pan and zoom, plus a live metre scale bar.
+- Explicit 128 × 128 m map dimensions in the world summary.
+- Enlarged satellite islands with spacing tuned to keep them distinct.
 
 The terrain generator is code-first: island placement and geological features are generated from the seed rather than selected from hand-authored maps.
 
@@ -51,7 +53,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 | Input | Action |
 |---|---|
 | Right mouse drag | Orbit around the archipelago |
-| Middle mouse drag | Pan |
+| Middle mouse drag | Pan (drag direction follows the cursor) |
 | WASD / arrow keys | Pan |
 | Mouse wheel | Zoom |
 | R | Regenerate with the next seed |
@@ -65,7 +67,7 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 
 Planned progression:
 
-1. Improve archipelago placement and island-scale geological variation.
+1. Continue improving archipelago placement and island-scale geological variation.
 2. Add ocean bathymetry, continental shelves and coastal processes.
 3. Expand watersheds and erosion beyond the current prototype modifiers.
 4. Add tectonic and climate systems.
