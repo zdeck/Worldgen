@@ -416,8 +416,13 @@ void applyDrainageErosion(world::Heightmap& map) {
 }
 
 std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
-    const int width = map.samplesX();
-    const int height = map.samplesZ();
+    // The source heightmap is intentionally coarse (32 m samples). Evaluate its
+    // interpolated surface at 4x resolution so broad color classes don't smear
+    // across enormous texels when the full 4 km map is viewed.
+    constexpr int kTextureSamplesPerCell = 4;
+    const int width = map.cellsX() * kTextureSamplesPerCell + 1;
+    const int height = map.cellsZ() * kTextureSamplesPerCell + 1;
+    const float textureStep = map.cellSize() / static_cast<float>(kTextureSamplesPerCell);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
 
     // Diagnostic palette: fertile lowlands, exposed earth, then bare rock.
@@ -433,10 +438,15 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
-            const float dx = (map.sample(x + 1, z) - map.sample(x - 1, z)) /
-                             (2.0f * map.cellSize());
-            const float dz = (map.sample(x, z + 1) - map.sample(x, z - 1)) /
-                             (2.0f * map.cellSize());
+            const float worldX = static_cast<float>(x) * textureStep;
+            const float worldZ = static_cast<float>(z) * textureStep;
+            const glm::vec3 position{worldX, 0.0f, worldZ};
+            const float dx = (map.heightAt(position + glm::vec3(textureStep, 0.0f, 0.0f)) -
+                              map.heightAt(position - glm::vec3(textureStep, 0.0f, 0.0f))) /
+                             (2.0f * textureStep);
+            const float dz = (map.heightAt(position + glm::vec3(0.0f, 0.0f, textureStep)) -
+                              map.heightAt(position - glm::vec3(0.0f, 0.0f, textureStep))) /
+                             (2.0f * textureStep);
             const float slopeDegrees = std::atan(std::sqrt(dx * dx + dz * dz)) * 57.29578f;
 
             glm::vec3 color;
@@ -444,7 +454,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
             else if (slopeDegrees < 32.0f) color = earth;
             else color = rock;
 
-            const float elevation = map.sample(x, z);
+            const float elevation = map.heightAt(position);
             if (elevation <= seaLevel) {
                 // Zero-elevation cells are ocean floor, not low-slope grass.
                 // Use a simple depth tint until a separate bathymetry layer exists.
@@ -476,7 +486,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9.2", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -493,7 +503,7 @@ protected:
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         m_slopeTexture = m_assets.addTexture(
             "worldgen/slope_map",
-            rhi::Texture::create({.width = kSamples, .height = kSamples,
+            rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
                                   .format = rhi::TextureFormat::SRGB8_Alpha8,
                                   .filter = rhi::TextureFilter::Linear,
                                   .wrap = rhi::TextureWrap::ClampToEdge,
@@ -550,8 +560,8 @@ protected:
         glm::vec3 movement(0.0f);
         if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  movement -= right;
         if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) movement += right;
-        if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    movement += forward;
-        if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  movement -= forward;
+        if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    movement -= forward;
+        if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  movement += forward;
         if (glm::dot(movement, movement) > 0.0f)
             m_target += glm::normalize(movement) * speed * dt;
         setCameraPosition();
