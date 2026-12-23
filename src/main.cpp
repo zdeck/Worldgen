@@ -1040,8 +1040,10 @@ private:
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
-        m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());\n        m_assets.get(m_watershedTexture).uploadLevel(0, m_watershedPixels.data());
-        m_assets.get(m_hydrologyTexture).generateMips();\n        m_assets.get(m_watershedTexture).generateMips();
+        m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());
+        m_assets.get(m_watershedTexture).uploadLevel(0, m_watershedPixels.data());
+        m_assets.get(m_hydrologyTexture).generateMips();
+        m_assets.get(m_watershedTexture).generateMips();
         m_assets.get(m_bathymetryTexture).uploadLevel(0, m_bathymetryPixels.data());
         m_assets.get(m_bathymetryTexture).generateMips();
     }
