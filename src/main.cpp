@@ -1460,10 +1460,14 @@ protected:
         ImGui::Text("GEOGRAPHY EXPORT");
         ImGui::TextDisabled("Native-resolution terrain, hydrology, climate and biome data.");
         if (ImGui::Button("Export geography JSON", ImVec2(-1.0f, 36.0f))) {
-            const auto path = std::filesystem::path("exports") /
-                std::format("worldgen_{}.json", m_seed);
-            if (std::filesystem::exists(path)) ImGui::OpenPopup("Confirm export overwrite");
-            else exportGeography(terrainEntity());
+            if (generationSettingsChanged()) {
+                m_exportStatus = "Export blocked: generate the staged terrain settings first.";
+            } else {
+                const auto path = std::filesystem::path("exports") /
+                    std::format("worldgen_{}.json", m_seed);
+                if (std::filesystem::exists(path)) ImGui::OpenPopup("Confirm export overwrite");
+                else exportGeography(terrainEntity());
+            }
         }
         if (ImGui::BeginPopupModal("Confirm export overwrite", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextWrapped("An export for seed %u already exists. Replace it?", m_seed);
