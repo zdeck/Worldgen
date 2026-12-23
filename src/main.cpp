@@ -69,6 +69,7 @@ float fractalNoise(float x, float z, std::uint32_t seed) {
 world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) {
     world::Heightmap map(kSamples, kSamples, 1.0f);
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
+    std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
@@ -116,17 +117,14 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                                            sideRidges * settings.mountainStrength * 0.28f +
                                                            detail * (1.1f * settings.surfaceRoughness));
             map.setSample(x, z, elevation);
+            heights[static_cast<std::size_t>(z * kSamples + x)] = elevation;
         }
     }
 
     // Thermal relaxation moves material from steep cells into their lowest
     // neighboring cells, softening harsh voxel-like slopes without flattening
     // the island's large-scale forms.
-    std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples));
     std::vector<float> relaxed(heights.size());
-    for (int z = 0; z < kSamples; ++z)
-        for (int x = 0; x < kSamples; ++x)
-            heights[static_cast<std::size_t>(z * kSamples + x)] = map.getSample(x, z);
 
     constexpr int kThermalPasses = 5;
     constexpr float kTalus = 0.85f;
