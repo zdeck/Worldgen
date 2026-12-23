@@ -1198,7 +1198,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.2.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.3.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1209,6 +1209,8 @@ protected:
         Entity terrain = m_scene.createEntity("Generated Island");
         auto& terrainData = terrain.add<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
+        m_generatedSeed = m_seed;
+        m_generatedSettings = m_settings;
         terrainData.texture = "worldgen/slope_map";
         terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) * terrainData.heightmap.cellSize());
 
@@ -1355,10 +1357,9 @@ protected:
     }
 
     void onImGui() override {
-        ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(352.0f, 840.0f), ImGuiCond_Always);
-        ImGui::Begin("WORLDGEN", nullptr,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+        ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(390.0f, 860.0f), ImGuiCond_FirstUseEver);
+        ImGui::Begin("WORLDGEN", nullptr, ImGuiWindowFlags_NoCollapse);
 
         ImGui::TextColored(ImVec4(0.70f, 0.52f, 0.93f, 1.0f), "ISLAND GENERATOR");
         ImGui::TextDisabled("PROCEDURAL WORLD LAB");
@@ -1416,7 +1417,11 @@ protected:
         ImGui::TextDisabled("Controls smaller terrain variation");
 
         ImGui::Spacing();
-        ImGui::TextDisabled("Settings are staged until you generate.");
+        if (generationSettingsChanged())
+            ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.35f, 1.0f),
+                               "Generation settings changed - current map is unchanged");
+        else
+            ImGui::TextDisabled("Generation settings match the displayed map.");
         if (ImGui::Button("Generate island  [R]", ImVec2(-1.0f, 42.0f)))
             regenerate(false);
 
@@ -1454,8 +1459,24 @@ protected:
         ImGui::Separator();
         ImGui::Text("GEOGRAPHY EXPORT");
         ImGui::TextDisabled("Native-resolution terrain, hydrology, climate and biome data.");
-        if (ImGui::Button("Export geography JSON", ImVec2(-1.0f, 36.0f)))
-            exportGeography(terrainEntity());
+        if (ImGui::Button("Export geography JSON", ImVec2(-1.0f, 36.0f))) {
+            const auto path = std::filesystem::path("exports") /
+                std::format("worldgen_{}.json", m_seed);
+            if (std::filesystem::exists(path)) ImGui::OpenPopup("Confirm export overwrite");
+            else exportGeography(terrainEntity());
+        }
+        if (ImGui::BeginPopupModal("Confirm export overwrite", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("An export for seed %u already exists. Replace it?", m_seed);
+            ImGui::Spacing();
+            if (ImGui::Button("Overwrite", ImVec2(120.0f, 0.0f))) {
+                exportGeography(terrainEntity());
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         if (!m_exportStatus.empty()) ImGui::TextWrapped("%s", m_exportStatus.c_str());
         if (ImGui::Button("Run generation validation", ImVec2(-1.0f, 32.0f)))
             runValidationSuite();
@@ -1835,7 +1856,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.2.0";
+            document["generator_version"] = "1.3.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1892,7 +1913,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.2.0" ||
+                    candidate.at("generator_version") != "1.3.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -1972,6 +1993,16 @@ private:
         return generator();
     }
 
+    bool generationSettingsChanged() const {
+        return m_seed != m_generatedSeed ||
+               m_settings.landmassSize != m_generatedSettings.landmassSize ||
+               m_settings.worldSizeMeters != m_generatedSettings.worldSizeMeters ||
+               m_settings.satelliteCount != m_generatedSettings.satelliteCount ||
+               m_settings.satelliteSpacingMeters != m_generatedSettings.satelliteSpacingMeters ||
+               m_settings.mountainStrength != m_generatedSettings.mountainStrength ||
+               m_settings.surfaceRoughness != m_generatedSettings.surfaceRoughness;
+    }
+
     void regenerate(bool randomizeSeed = true) {
         if (randomizeSeed) m_seed = makeRandomSeed();
         Entity terrain = m_scene.findByName("Generated Island");
@@ -1980,6 +2011,8 @@ private:
 
         auto& terrainData = terrain.get<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
+        m_generatedSeed = m_seed;
+        m_generatedSettings = m_settings;
         // The terrain texture is world-aligned. Recompute its repeat scale
         // whenever the generated map dimensions change so every diagnostic
         // overlay spans the full island at every supported world size.
@@ -2006,6 +2039,8 @@ private:
     float m_cameraPitch = 0.666946f;
     std::uint32_t m_seed = 42;
     IslandSettings m_settings{};
+    std::uint32_t m_generatedSeed = 42;
+    IslandSettings m_generatedSettings{};
     ClimateSettings m_climateSettings{};
     renderer::TextureHandle m_slopeTexture{};
     renderer::TextureHandle m_bathymetryTexture{};
