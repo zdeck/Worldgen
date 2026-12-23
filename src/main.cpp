@@ -289,6 +289,8 @@ struct FlowField {
     std::vector<float> accumulation;
     std::vector<float> localSlope;
     std::vector<std::uint8_t> ocean;
+    std::vector<std::uint8_t> streamOrder;
+    std::vector<std::uint16_t> watershed;
 };
 
 FlowField computeFlowField(const world::Heightmap& map) {
@@ -297,6 +299,8 @@ FlowField computeFlowField(const world::Heightmap& map) {
     constexpr float kSeaLevel = 0.35f * kElevationScale;
     constexpr float kFlatEpsilon = 0.0001f;
     constexpr float kFlowExponent = 2.0f;
+    constexpr float kStreamThreshold = 24.0f;
+
     std::vector<std::uint8_t> ocean(count, 0);
     std::vector<std::size_t> floodQueue;
     floodQueue.reserve(count);
@@ -307,97 +311,118 @@ FlowField computeFlowField(const world::Heightmap& map) {
             floodQueue.push_back(index);
         }
     };
-    for (int x = 0; x < kSamples; ++x) {
-        addOcean(x, 0);
-        addOcean(x, kSamples - 1);
-    }
-    for (int z = 0; z < kSamples; ++z) {
-        addOcean(0, z);
-        addOcean(kSamples - 1, z);
-    }
-    for (std::size_t head = 0; head < floodQueue.size(); ++head) {
-        const auto index = floodQueue[head];
-        const int x = static_cast<int>(index % kSamples);
-        const int z = static_cast<int>(index / kSamples);
-        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oz == 0) continue;
-            const int nx = x + ox, nz = z + oz;
-            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
-            addOcean(nx, nz);
+    for (int x=0;x<kSamples;++x) { addOcean(x,0); addOcean(x,kSamples-1); }
+    for (int z=0;z<kSamples;++z) { addOcean(0,z); addOcean(kSamples-1,z); }
+    for (std::size_t head=0;head<floodQueue.size();++head) {
+        const auto index=floodQueue[head];
+        const int x=static_cast<int>(index%kSamples), z=static_cast<int>(index/kSamples);
+        for(int oz=-1;oz<=1;++oz) for(int ox=-1;ox<=1;++ox) {
+            if(ox==0&&oz==0) continue;
+            const int nx=x+ox,nz=z+oz;
+            if(nx<0||nz<0||nx>=kSamples||nz>=kSamples) continue;
+            addOcean(nx,nz);
         }
     }
 
-    auto conditioned = heights;
-    using FloodNode = std::pair<float, std::size_t>;
-    std::priority_queue<FloodNode, std::vector<FloodNode>, std::greater<FloodNode>> open;
-    std::vector<std::uint8_t> visited(count, 0);
-    for (std::size_t index = 0; index < count; ++index) {
-        const int x = static_cast<int>(index % kSamples);
-        const int z = static_cast<int>(index / kSamples);
-        const bool boundary = x == 0 || z == 0 || x == kSamples - 1 || z == kSamples - 1;
-        if (!ocean[index] && !boundary) continue;
-        visited[index] = 1;
-        open.emplace(conditioned[index], index);
+    auto conditioned=heights;
+    using FloodNode=std::pair<float,std::size_t>;
+    std::priority_queue<FloodNode,std::vector<FloodNode>,std::greater<FloodNode>> open;
+    std::vector<std::uint8_t> visited(count,0);
+    for(std::size_t index=0;index<count;++index) {
+        const int x=static_cast<int>(index%kSamples),z=static_cast<int>(index/kSamples);
+        const bool boundary=x==0||z==0||x==kSamples-1||z==kSamples-1;
+        if(!ocean[index]&&!boundary) continue;
+        visited[index]=1; open.emplace(conditioned[index],index);
     }
-    while (!open.empty()) {
-        const auto [level, index] = open.top();
-        open.pop();
-        const int x = static_cast<int>(index % kSamples);
-        const int z = static_cast<int>(index / kSamples);
-        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oz == 0) continue;
-            const int nx = x + ox, nz = z + oz;
-            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
-            const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
-            if (visited[neighbor]) continue;
-            visited[neighbor] = 1;
-            if (conditioned[neighbor] <= level)
-                conditioned[neighbor] = level + kFlatEpsilon;
-            open.emplace(conditioned[neighbor], neighbor);
+    while(!open.empty()) {
+        const auto [level,index]=open.top(); open.pop();
+        const int x=static_cast<int>(index%kSamples),z=static_cast<int>(index/kSamples);
+        for(int oz=-1;oz<=1;++oz) for(int ox=-1;ox<=1;++ox) {
+            if(ox==0&&oz==0) continue;
+            const int nx=x+ox,nz=z+oz;
+            if(nx<0||nz<0||nx>=kSamples||nz>=kSamples) continue;
+            const auto neighbor=static_cast<std::size_t>(nz*kSamples+nx);
+            if(visited[neighbor]) continue;
+            visited[neighbor]=1;
+            if(conditioned[neighbor]<=level) conditioned[neighbor]=level+kFlatEpsilon;
+            open.emplace(conditioned[neighbor],neighbor);
         }
     }
 
     std::vector<std::size_t> order(count);
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&conditioned](std::size_t a, std::size_t b) {
-        return conditioned[a] > conditioned[b];
+    std::iota(order.begin(),order.end(),0);
+    std::sort(order.begin(),order.end(),[&](std::size_t lhs,std::size_t rhs) {
+        return conditioned[lhs]>conditioned[rhs];
     });
-    std::vector<float> flow(count, 1.0f);
-    std::vector<float> localSlope(count, 0.0f);
-    for (const std::size_t index : order) {
-        if (ocean[index]) continue;
-        const int x = static_cast<int>(index % kSamples);
-        const int z = static_cast<int>(index / kSamples);
-        float totalWeight = 0.0f;
-        float weights[8]{};
+    std::vector<float> flow(count,1.0f),localSlope(count,0.0f);
+    std::vector<std::size_t> receiver(count,count);
+    for(const std::size_t index:order) {
+        if(ocean[index]) continue;
+        const int x=static_cast<int>(index%kSamples),z=static_cast<int>(index/kSamples);
+        float totalWeight=0.0f,weights[8]{};
         std::size_t receivers[8]{};
-        int slot = 0;
-        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oz == 0) continue;
-            const int currentSlot = slot++;
-            const int nx = x + ox, nz = z + oz;
-            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
-            const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
-            const float distance = (ox != 0 && oz != 0) ? 1.41421356f : 1.0f;
-            const float slope = (conditioned[index] - conditioned[neighbor]) / distance;
-            if (slope > 0.0f) {
-                const float weight = std::pow(slope, kFlowExponent);
-                weights[currentSlot] = weight;
-                receivers[currentSlot] = neighbor;
-                totalWeight += weight;
-                localSlope[index] = std::max(localSlope[index], slope);
+        float steepest=0.0f;
+        int slot=0;
+        for(int oz=-1;oz<=1;++oz) for(int ox=-1;ox<=1;++ox) {
+            if(ox==0&&oz==0) continue;
+            const int currentSlot=slot++;
+            const int nx=x+ox,nz=z+oz;
+            if(nx<0||nz<0||nx>=kSamples||nz>=kSamples) continue;
+            const auto neighbor=static_cast<std::size_t>(nz*kSamples+nx);
+            const float distance=(ox!=0&&oz!=0)?1.41421356f:1.0f;
+            const float slope=(conditioned[index]-conditioned[neighbor])/distance;
+            if(slope>0.0f) {
+                const float weight=std::pow(slope,kFlowExponent);
+                weights[currentSlot]=weight; receivers[currentSlot]=neighbor;
+                totalWeight+=weight; localSlope[index]=std::max(localSlope[index],slope);
+                if(slope>steepest) { steepest=slope; receiver[index]=neighbor; }
             }
         }
-        if (totalWeight <= 0.0f) continue;
-        slot = 0;
-        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oz == 0) continue;
-            const int currentSlot = slot++;
-            if (weights[currentSlot] > 0.0f)
-                flow[receivers[currentSlot]] += flow[index] * (weights[currentSlot] / totalWeight);
+        if(totalWeight>0.0f) {
+            slot=0;
+            for(int oz=-1;oz<=1;++oz) for(int ox=-1;ox<=1;++ox) {
+                if(ox==0&&oz==0) continue;
+                const int currentSlot=slot++;
+                if(weights[currentSlot]>0.0f)
+                    flow[receivers[currentSlot]]+=flow[index]*(weights[currentSlot]/totalWeight);
+            }
         }
     }
-    return {std::move(flow), std::move(localSlope), std::move(ocean)};
+
+    // Strahler stream order uses a deterministic steepest-descent backbone,
+    // while catchment accumulation and erosion continue using MFD routing.
+    std::vector<std::uint8_t> streamOrder(count,0),maxIncomingOrder(count,0),maxOrderCount(count,0);
+    for(const std::size_t index:order) {
+        if(ocean[index]||flow[index]<kStreamThreshold) continue;
+        streamOrder[index]=static_cast<std::uint8_t>(
+            maxIncomingOrder[index]+(maxOrderCount[index]>=2?1:0));
+        if(streamOrder[index]==0) streamOrder[index]=1;
+        const auto downstream=receiver[index];
+        if(downstream>=count||ocean[downstream]) continue;
+        if(streamOrder[index]>maxIncomingOrder[downstream]) {
+            maxIncomingOrder[downstream]=streamOrder[index];
+            maxOrderCount[downstream]=1;
+        } else if(streamOrder[index]==maxIncomingOrder[downstream]) {
+            maxOrderCount[downstream]=static_cast<std::uint8_t>(
+                std::min(255,static_cast<int>(maxOrderCount[downstream])+1));
+        }
+    }
+
+    // Each sufficiently large river mouth defines a catchment basin. Labels
+    // propagate from downstream to upstream along the same drainage backbone.
+    std::vector<std::uint16_t> watershed(count,0);
+    std::vector<std::size_t> downstreamFirst=order;
+    std::reverse(downstreamFirst.begin(),downstreamFirst.end());
+    for(const std::size_t index:downstreamFirst) {
+        if(ocean[index]) continue;
+        const auto downstream=receiver[index];
+        if(downstream<count&&ocean[downstream]&&flow[index]>=kStreamThreshold)
+            watershed[index]=static_cast<std::uint16_t>(index+1);
+        else if(downstream<count)
+            watershed[index]=watershed[downstream];
+    }
+    return {std::move(flow),std::move(localSlope),std::move(ocean),
+            std::move(streamOrder),std::move(watershed)};
 }
 
 void applyDrainageErosion(world::Heightmap& map) {
@@ -532,6 +557,47 @@ std::vector<std::uint8_t> makeHydrologyTexture(
     return pixels;
 }
 
+std::vector<std::uint8_t> makeWatershedTexture(
+    const world::Heightmap& map, const FlowField& field) {
+    constexpr int scale=4;
+    const int gridWidth=map.cellsX()+1;
+    const int width=map.cellsX()*scale+1,height=map.cellsZ()*scale+1;
+    auto pixels=makeSlopeTexture(map);
+    const auto at=[&](const auto& values,int x,int z) {
+        return values[static_cast<std::size_t>(z*gridWidth+x)];
+    };
+    for(int z=0;z<height;++z) for(int x=0;x<width;++x) {
+        const int gx=std::clamp(x/scale,0,gridWidth-1);
+        const int gz=std::clamp(z/scale,0,gridWidth-1);
+        const auto basin=at(field.watershed,gx,gz);
+        const auto stream=at(field.streamOrder,gx,gz);
+        const auto pixel=static_cast<std::size_t>((z*width+x)*4);
+        glm::vec3 color{pixels[pixel],pixels[pixel+1],pixels[pixel+2]};
+        if(basin!=0) {
+            const std::uint32_t hash=mixBits(static_cast<std::uint32_t>(basin)*0x9e3779b9u);
+            const glm::vec3 tint{105.0f+static_cast<float>(hash&31u),
+                                 112.0f+static_cast<float>((hash>>5)&31u),
+                                 92.0f+static_cast<float>((hash>>10)&31u)};
+            color=glm::mix(color,tint,0.22f);
+            bool boundary=false;
+            if(gx>0) boundary|=at(field.watershed,gx-1,gz)!=basin;
+            if(gx+1<gridWidth) boundary|=at(field.watershed,gx+1,gz)!=basin;
+            if(gz>0) boundary|=at(field.watershed,gx,gz-1)!=basin;
+            if(gz+1<gridWidth) boundary|=at(field.watershed,gx,gz+1)!=basin;
+            if(boundary) color=glm::mix(color,glm::vec3{38.0f,34.0f,31.0f},0.72f);
+        }
+        if(stream>0) {
+            const glm::vec3 streamColor=stream>=3?glm::vec3{24.0f,76.0f,122.0f}:
+                stream==2?glm::vec3{43.0f,112.0f,151.0f}:glm::vec3{77.0f,151.0f,177.0f};
+            color=glm::mix(color,streamColor,stream>=3?0.94f:0.88f);
+        }
+        pixels[pixel]=static_cast<std::uint8_t>(color.r);
+        pixels[pixel+1]=static_cast<std::uint8_t>(color.g);
+        pixels[pixel+2]=static_cast<std::uint8_t>(color.b);
+    }
+    return pixels;
+}
+
 std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t seed) {
     const int sx = map.cellsX() + 1, sz = map.cellsZ() + 1;
     const std::size_t count = static_cast<std::size_t>(sx * sz);
@@ -651,7 +717,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.11.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.12.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -679,6 +745,14 @@ protected:
                                   .generateMips = true,
                                   .debugName = "Worldgen slope classification"},
                                  m_slopePixels.data()));
+        m_watershedTexture = m_assets.addTexture(
+            "worldgen/watershed_map",
+            rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
+                                  .format = rhi::TextureFormat::SRGB8_Alpha8,
+                                  .filter = rhi::TextureFilter::Linear,
+                                  .wrap = rhi::TextureWrap::ClampToEdge,
+                                  .generateMips = true,
+                                  .debugName = "Worldgen watersheds and stream order"}, m_watershedPixels.data()));
         m_hydrologyTexture = m_assets.addTexture(
             "worldgen/hydrology_map",
             rhi::Texture::create({.width = (kSamples - 1) * 4 + 1, .height = (kSamples - 1) * 4 + 1,
@@ -824,13 +898,13 @@ protected:
         ImGui::Separator();
         ImGui::Text("TERRAIN DISPLAY");
         const char* displayModes[] = {
-            "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation"};
+            "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation", "Watersheds / stream order"};
         if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
             Entity terrain = m_scene.findByName("Generated Island");
             if (terrain.valid() && terrain.has<TerrainComponent>()) {
                 terrain.get<TerrainComponent>().texture =
                     m_displayMode == 1 ? "worldgen/bathymetry_map" :
-                    m_displayMode == 2 ? "worldgen/hydrology_map" : "worldgen/slope_map";
+                    m_displayMode == 2 ? "worldgen/hydrology_map" :\n                    m_displayMode == 3 ? "worldgen/watershed_map" : "worldgen/slope_map";
             }
         }
         if (m_displayMode == 0) {
@@ -845,6 +919,10 @@ protected:
             ImGui::TextDisabled("Blue lines: accumulated surface runoff / river channels");
             ImGui::TextDisabled("Darker, stronger lines indicate larger upstream catchments.");
             ImGui::TextDisabled("Diagnostic layer only; no water surface is rendered.");
+        } else {
+            ImGui::TextDisabled("Muted basin tints and dark lines: watershed divides.");
+            ImGui::TextDisabled("Blue stream colors: Strahler order 1, 2 and 3+.");
+            ImGui::TextDisabled("Catchments are grouped by significant river mouths.");
         }
 
         ImGui::Spacing();
@@ -960,8 +1038,8 @@ private:
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
         m_assets.get(m_slopeTexture).uploadLevel(0, m_slopePixels.data());
         m_assets.get(m_slopeTexture).generateMips();
-        m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());
-        m_assets.get(m_hydrologyTexture).generateMips();
+        m_assets.get(m_hydrologyTexture).uploadLevel(0, m_hydrologyPixels.data());\n        m_assets.get(m_watershedTexture).uploadLevel(0, m_watershedPixels.data());
+        m_assets.get(m_hydrologyTexture).generateMips();\n        m_assets.get(m_watershedTexture).generateMips();
         m_assets.get(m_bathymetryTexture).uploadLevel(0, m_bathymetryPixels.data());
         m_assets.get(m_bathymetryTexture).generateMips();
     }
@@ -1002,11 +1080,11 @@ private:
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
     renderer::TextureHandle m_bathymetryTexture{};
-    renderer::TextureHandle m_hydrologyTexture{};
+    renderer::TextureHandle m_hydrologyTexture{};\n    renderer::TextureHandle m_watershedTexture{};
     std::vector<std::uint8_t> m_slopePixels;
     std::vector<float> m_bathymetry;
     std::vector<float> m_flowAccumulation;
-    std::vector<std::uint8_t> m_hydrologyPixels;
+    std::vector<std::uint8_t> m_hydrologyPixels;\n    std::vector<std::uint8_t> m_watershedPixels;
     std::vector<std::uint8_t> m_bathymetryPixels;
     int m_displayMode = 0;
     bool m_rWasDown = false;
