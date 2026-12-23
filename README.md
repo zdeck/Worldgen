@@ -2,11 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.17.0 — connected river networks and watershed outlets
+## Current version: 0.18.0 — connected river networks and watershed outlets
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
-- Adds configurable latitude, wind travel direction, and wind strength, with separate temperature and relative-rainfall map views.
+- Adds a configurable satellite coastline gap from -400 m (overlapping/merged islands) to +800 m, with small deterministic placement variation.\n- Increases per-pass drainage incision strength by 50% and raises its per-cell cap by 50%.\n- Adds configurable latitude, wind travel direction, and wind strength, with separate temperature and relative-rainfall map views.
 - Climate settings are staged and recalculated explicitly; terrain regeneration and erosion refresh the climate layers automatically.
 - Climate output is an intentionally simplified annual-climate foundation, not a calibrated weather or atmospheric simulation. The 2 km upwind trace and relative rainfall index are tuning parameters, not physical forecasts.
 
