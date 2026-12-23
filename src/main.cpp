@@ -918,11 +918,11 @@ protected:
             ImGui::TextDisabled("0-60 m: shelf  |  60-500 m: upper slope");
             ImGui::TextDisabled("500-1,800 m: lower slope  |  1,800-4,500 m: deep");
             ImGui::TextDisabled("250 m contours; land is muted, elevation unchanged.");
-        } else {
+        } else if (m_displayMode == 2) {
             ImGui::TextDisabled("Blue lines: accumulated surface runoff / river channels");
             ImGui::TextDisabled("Darker, stronger lines indicate larger upstream catchments.");
             ImGui::TextDisabled("Diagnostic layer only; no water surface is rendered.");
-        } else {
+        } else if (m_displayMode == 3) {
             ImGui::TextDisabled("Muted basin tints and dark lines: watershed divides.");
             ImGui::TextDisabled("Blue stream colors: Strahler order 1, 2 and 3+.");
             ImGui::TextDisabled("Catchments are grouped by significant river mouths.");
