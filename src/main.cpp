@@ -493,7 +493,7 @@ std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t see
     using Node = std::pair<float, std::size_t>;
     std::priority_queue<Node, std::vector<Node>, std::greater<Node>> queue;
     const auto idx = [sx](int x, int z) { return static_cast<std::size_t>(z * sx + x); };
-    const auto land = [&map](int x, int z) { return map.sample(x, z) > sea; };
+    const auto land = [&map, sea](int x, int z) { return map.sample(x, z) > sea; };
 
     // Seed the distance field at ocean samples immediately offshore of land.
     for (int z = 0; z < sz; ++z) for (int x = 0; x < sx; ++x) {
