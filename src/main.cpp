@@ -1784,16 +1784,18 @@ private:
                 m_cachedBathymetrySeed = m_seed;
                 m_derivedFieldsValid = true;
             }
+            ClimateField exportClimate;
+            const ClimateField* climateData = &m_climateField;
             if (m_climateDirty) {
-                m_climateField = computeClimateField(map, m_climateSettings);
-                m_climateDirty = false;
+                exportClimate = computeClimateField(map, m_climateSettings);
+                climateData = &exportClimate;
             }
             if (m_cachedBathymetrySeed != m_seed) {
                 m_bathymetry = makeBathymetry(map, m_seed);
                 m_cachedBathymetrySeed = m_seed;
             }
             const auto& flow = m_flowField;
-            const auto& climate = m_climateField;
+            const auto& climate = *climateData;
             const auto& bathymetry = m_bathymetry;
 
             json elevation = json::array();
