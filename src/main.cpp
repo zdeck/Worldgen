@@ -28,6 +28,7 @@ constexpr float kElevationScale = kWorldMetersPerSample;
 struct IslandSettings {
     float landmassSize = 0.78f;
     int satelliteCount = 4;
+    float satelliteSpacingMeters = 100.0f;
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
 };
@@ -207,9 +208,15 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     for (int i = 0; i < settings.satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
-        const float distance = 0.60f + random01(salt + 102u) * 0.14f;
         const float radius = (0.15f + random01(salt + 103u) * 0.08f) *
                              (0.85f + settings.landmassSize * 0.20f);
+        // Spacing is the nominal coastline-to-coastline gap in metres.
+        // Negative values deliberately overlap island masks to form joined
+        // landmasses, peninsulas and narrow connecting land bridges.
+        const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.08f;
+        const float distance = 0.38f * (settings.landmassSize / 0.78f) +
+                               radius + settings.satelliteSpacingMeters / 2048.0f +
+                               spacingJitter;
         islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
                            radius, random01(salt + 104u) * 6.2831853f,
                            mixBits(seed ^ salt ^ 0xa54ff53au)});
@@ -575,8 +582,8 @@ void applyDrainageErosion(world::Heightmap& map) {
             continue;
         const float discharge = flowField.accumulation[index] / kChannelThreshold;
         const float incision = std::clamp(
-            0.035f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
-            0.0f, 0.12f * kElevationScale);
+            0.0525f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
+            0.0f, 0.18f * kElevationScale);
         heights[index] = std::max(kSeaLevel, heights[index] - incision);
     }
     writeHeights(map, heights);
@@ -1071,7 +1078,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.17.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.18.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1262,6 +1269,11 @@ protected:
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderInt("##satellite_count", &m_settings.satelliteCount, 0, 8);
         ImGui::TextDisabled("Number of smaller islands around the main island");
+        ImGui::Text("SATELLITE SPACING");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##satellite_spacing", &m_settings.satelliteSpacingMeters,
+                           -400.0f, 800.0f, "%.0f m");
+        ImGui::TextDisabled("Coast gap; negative values merge islands");
 
         ImGui::Text("MOUNTAIN STRENGTH");
         ImGui::SetNextItemWidth(-1.0f);
