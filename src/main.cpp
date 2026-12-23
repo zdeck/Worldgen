@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <random>
 #include <functional>
 #include <memory>
 #include <limits>
@@ -1099,7 +1100,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.19.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.20.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1280,6 +1281,8 @@ protected:
         ImGui::Text("GENERATION");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputScalar("Seed##world_seed", ImGuiDataType_U32, &m_seed);
+        if (ImGui::Button("Random seed", ImVec2(-1.0f, 30.0f)))
+            m_seed = makeRandomSeed();
         ImGui::Spacing();
         ImGui::Text("LANDMASS SIZE");
         ImGui::SetNextItemWidth(-1.0f);
@@ -1309,7 +1312,7 @@ protected:
         ImGui::Spacing();
         ImGui::TextDisabled("Settings are staged until you generate.");
         if (ImGui::Button("Generate island  [R]", ImVec2(-1.0f, 42.0f)))
-            regenerate(false);
+            regenerate(true);
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -1550,8 +1553,15 @@ private:
         refreshMapTextures(terrain);
     }
 
-    void regenerate(bool advanceSeed = true) {
-        if (advanceSeed) ++m_seed;
+    std::uint32_t makeRandomSeed() {
+        std::random_device device;
+        std::seed_seq sequence{device(), device(), device(), device()};
+        std::mt19937 generator(sequence);
+        return generator();
+    }
+
+    void regenerate(bool randomizeSeed = true) {
+        if (randomizeSeed) m_seed = makeRandomSeed();
         Entity terrain = m_scene.findByName("Generated Island");
         if (!terrain.valid() || !terrain.has<TerrainComponent>())
             return;
