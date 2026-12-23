@@ -27,6 +27,7 @@ add_subdirectory("${CREASE_SOURCE_DIR}" crease)
 
 add_executable(worldgen src/main.cpp)
 target_link_libraries(worldgen PRIVATE crease::crease)
+target_compile_definitions(worldgen PRIVATE WORLDGEN_CREASE_ASSET_DIR="${CREASE_SOURCE_DIR}/assets")
 
 if(COMMAND crease_set_warnings)
     crease_set_warnings(worldgen)
