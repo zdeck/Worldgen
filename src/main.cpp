@@ -356,12 +356,20 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const glm::vec2 delta = end - start;
         const float deltaLength = std::max(glm::length(delta), 0.001f);
         const glm::vec2 perpendicular{-delta.y / deltaLength, delta.x / deltaLength};
-        const float bend = (random01(0x27d4eb2fu) - 0.5f) * safe * 0.9f;
+        // The map spans two normalized units, so a small control-point
+        // offset produces a nearly straight route at world scale. Give both
+        // handles the same signed lateral offset: this creates one broad,
+        // map-scale arc instead of the cancelling S-bend from opposite signs.
+        const float bendDirection =
+            random01(0x27d4eb2fu) < 0.5f ? -1.0f : 1.0f;
+        const float bendMagnitude =
+            (0.42f + random01(0x165667b1u) * 0.20f) * safe;
+        const glm::vec2 bendOffset = perpendicular * bendDirection * bendMagnitude;
         const glm::vec2 control1 = glm::clamp(
-            start + delta * 0.32f + perpendicular * bend,
+            start + delta * 0.28f + bendOffset,
             glm::vec2{-safe}, glm::vec2{safe});
         const glm::vec2 control2 = glm::clamp(
-            start + delta * 0.68f - perpendicular * bend,
+            start + delta * 0.72f + bendOffset,
             glm::vec2{-safe}, glm::vec2{safe});
 
         auto splinePoint = [&](float t) {
