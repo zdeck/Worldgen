@@ -424,8 +424,12 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     constexpr glm::vec3 grass{78.0f, 126.0f, 72.0f};
     constexpr glm::vec3 earth{132.0f, 119.0f, 101.0f};
     constexpr glm::vec3 rock{126.0f, 132.0f, 137.0f};
+    constexpr glm::vec3 deepOcean{48.0f, 83.0f, 112.0f};
+    constexpr glm::vec3 shallowOcean{91.0f, 139.0f, 157.0f};
     constexpr glm::vec3 shore{174.0f, 157.0f, 119.0f};
     constexpr glm::vec3 highRock{174.0f, 178.0f, 180.0f};
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float shorelineElevation = 1.0f * kElevationScale;
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
@@ -441,8 +445,14 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
             else color = rock;
 
             const float elevation = map.sample(x, z);
-            if (elevation < 1.0f * kElevationScale && slopeDegrees < 18.0f) {
-                const float shoreBlend = std::clamp((1.0f * kElevationScale - elevation) / (1.0f * kElevationScale), 0.0f, 0.65f);
+            if (elevation <= seaLevel) {
+                // Zero-elevation cells are ocean floor, not low-slope grass.
+                // Use a simple depth tint until a separate bathymetry layer exists.
+                const float depthBlend = std::clamp(elevation / seaLevel, 0.0f, 1.0f);
+                color = glm::mix(deepOcean, shallowOcean, depthBlend);
+            } else if (elevation < shorelineElevation && slopeDegrees < 18.0f) {
+                const float shoreBlend = std::clamp(
+                    (shorelineElevation - elevation) / (shorelineElevation - seaLevel), 0.0f, 0.82f);
                 color = glm::mix(color, shore, shoreBlend);
             } else if (elevation > 13.0f * kElevationScale) {
                 const float alpineBlend = std::clamp((elevation - 13.0f * kElevationScale) / (9.0f * kElevationScale), 0.0f, 0.58f);
@@ -466,7 +476,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -622,8 +632,8 @@ protected:
             if (terrain.valid() && terrain.has<TerrainComponent>())
                 terrain.get<TerrainComponent>().texture = m_showSlopeColors ? "worldgen/slope_map" : "white";
         }
-        ImGui::TextDisabled("Green: 0-12 deg  |  Brown-grey: 12-32 deg");
-        ImGui::TextDisabled("Grey: over 32 deg  |  Pale: high elevation");
+        ImGui::TextDisabled("Blue: ocean  |  Sand: shoreline  |  Green: gentle land");
+        ImGui::TextDisabled("Brown-grey: 12-32 deg  |  Grey: over 32 deg");
         ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
 
         ImGui::Spacing();
@@ -645,7 +655,7 @@ protected:
         ImGui::End();
 
         // Screen-space scale bar derived from the orthographic camera's world
-        // height. The terrain grid is 1 metre per cell (128 m across).
+        // height. The terrain grid spans 4,096 metres at 32 m per sample.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         const float worldPerPixel = m_camera.projection.orthoHeight / display.y;
         const float targetWorldLength = 150.0f * worldPerPixel;
