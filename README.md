@@ -2,12 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.10.1 — irregular ocean bathymetry
+## Current version: 0.11.0 — watershed flow accumulation and river network diagnostics
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
+- Priority-Flood and slope-weighted multiple-flow routing produce a reusable flow-accumulation field. A dedicated hydrology view visualizes tributaries and larger river channels without rendering water.
 - Independent ocean-depth data generated outward from the coastline, with a shallow continental shelf, continental slope and deeper offshore basin. Broad and medium-scale noise warps the distance field and adds coherent submarine ridges and troughs, avoiding uniform depth bands.
 - A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
 - Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
@@ -61,7 +62,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 | Mouse wheel | Zoom |
 | R | Regenerate with the next seed |
 | Generation panel | Edit seed and terrain settings, then generate |
-| Map display | Switch between terrain slope/elevation and ocean bathymetry |
+| Map display | Switch between terrain, ocean bathymetry and river-network diagnostics |
 | Thermal erosion | Apply one talus-relaxation pass |
 | Drainage / river carving | Apply one flow-routing and incision pass |
 
@@ -73,13 +74,13 @@ Planned progression:
 
 1. Continue improving archipelago placement and island-scale geological variation.
 2. Calibrate ocean bathymetry, continental shelves and coastal gradients.
-3. Expand watersheds and erosion beyond the current prototype modifiers.
+3. Expand watershed delineation, stream ordering and erosion beyond the current prototype flow field.
 4. Add tectonic and climate systems.
 5. Establish stable import/export and automated generation tests.
 
 ## Current limitations
 
-- Bathymetry is a separate first-pass depth field derived from distance to shore; it is not yet a physically simulated seafloor or exported data layer.
+- Bathymetry and flow accumulation are separate diagnostic data layers; neither is yet part of a stable exported format. Bathymetry remains a first-pass depth field, not a physically simulated seafloor.
 - Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; settlement-friendly coastal gradients and sea-level distribution still need calibration.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
