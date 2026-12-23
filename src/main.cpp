@@ -1100,7 +1100,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.20.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.21.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1573,6 +1573,11 @@ private:
 
         auto& terrainData = terrain.get<TerrainComponent>();
         terrainData.heightmap = makeIsland(m_seed, m_settings);
+        // The terrain texture is world-aligned. Recompute its repeat scale
+        // whenever the generated map dimensions change so every diagnostic
+        // overlay spans the full island at every supported world size.
+        terrainData.uvScale = 1.0f / (static_cast<float>(kSamples - 1) *
+                                      terrainData.heightmap.cellSize());
         m_thermalPasses = 0;
         m_drainagePasses = 0;
         refreshMapTextures(terrain);
