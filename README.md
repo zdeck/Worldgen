@@ -61,6 +61,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 | Mouse wheel | Zoom |
 | R | Regenerate with the next seed |
 | Generation panel | Edit seed and terrain settings, then generate |
+| Map display | Switch between terrain slope/elevation and ocean bathymetry |
 | Thermal erosion | Apply one talus-relaxation pass |
 | Drainage / river carving | Apply one flow-routing and incision pass |
 
