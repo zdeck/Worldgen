@@ -1507,7 +1507,7 @@ protected:
 
         ImGui::Spacing();
         if (generationSettingsChanged())
-            ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.35f, 1.0f),
+            ImGui::TextColored(ImVec4(0.42f, 0.22f, 0.06f, 1.0f),
                                "Generation settings changed - current map is unchanged");
         else
             ImGui::TextDisabled("Generation settings match the displayed map.");
@@ -1520,8 +1520,9 @@ protected:
         ImGui::TextDisabled("Each click applies one pass to the current terrain.");
         if (ImGui::Button("Thermal erosion", ImVec2(-1.0f, 36.0f)))
             applyModifier(true);
-        if (ImGui::Button("Drainage / river carving", ImVec2(-1.0f, 36.0f)))
+        if (ImGui::Button("Drainage / river valley carving", ImVec2(-1.0f, 36.0f)))
             applyModifier(false);
+        ImGui::TextDisabled("Drainage carving cuts channels and shapes broader valleys around larger rivers.");
         ImGui::Text("Thermal passes: %u  |  Drainage passes: %u", m_thermalPasses, m_drainagePasses);
 
         ImGui::Spacing();
@@ -1539,7 +1540,7 @@ protected:
         if (climateChanged) m_climateDirty = true;
         ImGui::TextDisabled("0 deg = north; 90 deg = east. Direction air travels.");
         ImGui::TextDisabled("Climate settings are staged until recalculated.");
-        if (m_climateDirty) ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.35f, 1.0f),
+        if (m_climateDirty) ImGui::TextColored(ImVec4(0.42f, 0.22f, 0.06f, 1.0f),
                                                "Climate settings changed");
         if (ImGui::Button("Recalculate climate", ImVec2(-1.0f, 34.0f)))
             refreshClimateTextures(terrainEntity());
@@ -1905,7 +1906,7 @@ private:
 
             m_validationStatus = std::format(
                 "PASS: {} seed/scale combinations; deterministic terrain, hydrology, climate "
-                "and bathymetry; distinct seeds; layer sizes and value domains valid.",
+                "and bathymetry; all layouts distinct and repeatable; river valley shaping valid.",
                 testedMaps);
         } catch (const std::exception& error) {
             m_validationStatus = std::string("FAILED: ") + error.what();
