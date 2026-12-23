@@ -27,6 +27,7 @@ constexpr float kElevationScale = kWorldMetersPerSample;
 
 struct IslandSettings {
     float landmassSize = 0.78f;
+    int satelliteCount = 4;
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
 };
@@ -203,8 +204,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     std::vector<IslandShape> islands;
     islands.push_back({0.0f, 0.0f, 0.38f * (settings.landmassSize / 0.78f),
                        0.7f, mixBits(seed ^ 0x3c6ef372u)});
-    const int satelliteCount = 2 + static_cast<int>((geology >> 23) % 4u);
-    for (int i = 0; i < satelliteCount; ++i) {
+    for (int i = 0; i < settings.satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
         const float distance = 0.60f + random01(salt + 102u) * 0.14f;
@@ -925,10 +925,26 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
                 previousElevation = sampleElevation;
             }
 
-            const float localUplift = std::max(0.0f, elevation - previousElevation) /
-                                      cellSize;
+            // Estimate the local windward lift over a wider 256 m fetch.
+            // Using only the final 32 m sample made precipitation appear as
+            // a very narrow coastal/slope fringe in the diagnostic map.
+            constexpr int kLocalLiftSamples = 8;
+            const float liftX = static_cast<float>(x) -
+                                windX * static_cast<float>(kLocalLiftSamples);
+            const float liftZ = static_cast<float>(z) -
+                                windZ * static_cast<float>(kLocalLiftSamples);
+            float upwindElevation = seaLevel;
+            if (liftX >= 0.0f && liftZ >= 0.0f &&
+                liftX <= static_cast<float>(width - 1) &&
+                liftZ <= static_cast<float>(height - 1)) {
+                upwindElevation = map.heightAt(
+                    glm::vec3{liftX * cellSize, 0.0f, liftZ * cellSize});
+            }
+            const float localUplift = std::max(0.0f, elevation - upwindElevation) /
+                                      (static_cast<float>(kLocalLiftSamples) * cellSize);
+            constexpr float kBackgroundPrecipitation = 0.10f;
             const float localCondensation = std::clamp(
-                kBaseCondensation +
+                kBackgroundPrecipitation +
                     localUplift * settings.windStrength * kOrographicCondensation,
                 0.0f, 0.58f);
             field.rainfallIndex[index] = std::clamp(
@@ -1037,7 +1053,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1222,7 +1238,12 @@ protected:
         ImGui::Text("LANDMASS SIZE");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.62f, 0.92f, "%.2f");
-        ImGui::TextDisabled("Controls the island's overall footprint");
+        ImGui::TextDisabled("Controls the main island's overall footprint");
+
+        ImGui::Text("SATELLITE ISLANDS");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderInt("##satellite_count", &m_settings.satelliteCount, 0, 8);
+        ImGui::TextDisabled("Number of smaller islands around the main island");
 
         ImGui::Text("MOUNTAIN STRENGTH");
         ImGui::SetNextItemWidth(-1.0f);
