@@ -94,13 +94,13 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     // the group; smaller islands form an irregular, non-uniform chain around it.
     struct IslandShape { float x, z, radius, phase; };
     std::vector<IslandShape> islands;
-    islands.push_back({0.0f, 0.0f, 0.48f * (settings.landmassSize / 0.78f), 0.7f});
+    islands.push_back({0.0f, 0.0f, 0.38f * (settings.landmassSize / 0.78f), 0.7f});
     const int satelliteCount = 2 + static_cast<int>((geology >> 23) % 4u);
     for (int i = 0; i < satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
-        const float distance = 0.48f + random01(salt + 102u) * 0.20f;
-        const float radius = (0.13f + random01(salt + 103u) * 0.11f) *
+        const float distance = 0.54f + random01(salt + 102u) * 0.22f;
+        const float radius = (0.11f + random01(salt + 103u) * 0.08f) *
                              (0.85f + settings.landmassSize * 0.20f);
         islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
                            radius, random01(salt + 104u) * 6.2831853f});
