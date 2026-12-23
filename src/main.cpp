@@ -87,10 +87,32 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float mask = smooth(edge);
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
-            const float ridges = 1.0f - std::abs(fractalNoise(nx * 3.2f + 13.0f, nz * 3.2f, seed + 97u));
-            const float elevation = mask * std::max(0.0f, 1.5f + broad * 5.5f +
-                                                           ridges * settings.mountainStrength +
-                                                           detail * (1.4f * settings.surfaceRoughness));
+
+            // A seeded, gently meandering mountain spine creates connected ranges
+            // rather than isolated noise peaks scattered across the island.
+            const float rangeAngle = lattice(7, 11, seed) * 1.15f;
+            const float along = dx * std::cos(rangeAngle) + dz * std::sin(rangeAngle);
+            const float across = -dx * std::sin(rangeAngle) + dz * std::cos(rangeAngle);
+            const float rangeCenter = 0.19f * std::sin(along * 5.0f + static_cast<float>(seed % 97u)) +
+                                      fractalNoise(along * 3.0f + 8.0f, 2.0f, seed + 97u) * 0.075f;
+            const float rangeDistance = std::abs(across - rangeCenter);
+
+            // Broad foothills transition into a narrow high ridge, with weaker
+            // parallel uplifts adding secondary high ground and varied silhouettes.
+            const float foothills = std::exp(-(rangeDistance * rangeDistance) / (2.0f * 0.34f * 0.34f));
+            const float mainRidge = std::exp(-(rangeDistance * rangeDistance) / (2.0f * 0.115f * 0.115f));
+            const float sideDistance = std::min(std::abs(across - rangeCenter - 0.34f),
+                                                std::abs(across - rangeCenter + 0.34f));
+            const float sideRidges = std::exp(-(sideDistance * sideDistance) / (2.0f * 0.10f * 0.10f));
+
+            // Broad elevation variation defines lowlands and upland regions;
+            // the ridge fields then lift the mountainous interior above them.
+            const float lowland = 1.1f + broad * 2.1f;
+            const float elevation = mask * std::max(0.0f, lowland +
+                                                           foothills * 2.4f +
+                                                           mainRidge * settings.mountainStrength +
+                                                           sideRidges * settings.mountainStrength * 0.28f +
+                                                           detail * (1.1f * settings.surfaceRoughness));
             map.setSample(x, z, elevation);
         }
     }
@@ -99,7 +121,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.2", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.3", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -132,7 +154,7 @@ protected:
         const auto& in = input();
         if (in.wasKeyPressed(Key::R)) regenerate();
 
-        if (in.scrollDelta() != 0.0f) {
+        if (!ImGui::GetIO().WantCaptureMouse && in.scrollDelta() != 0.0f) {
             m_camera.projection.orthoHeight = std::clamp(
                 m_camera.projection.orthoHeight * std::pow(0.88f, in.scrollDelta()), 18.0f, 260.0f);
         }
