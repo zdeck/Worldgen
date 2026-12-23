@@ -323,35 +323,36 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const float angle = random01(salt + 101u) * 6.2831853f;
         float radius = (0.11f + random01(salt + 103u) * 0.06f) * settings.satelliteSize;
         const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
-        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
+        const float baseDistance = 1.18f * (mainRadius + radius) + spacing + spacingJitter;
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
-        case 1: {
-            const float step = std::max(0.035f, 2.0f * radius + spacing + 0.025f);
-            const float along = (static_cast<float>(i) -
-                (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) * step;
-            const float offset = mainRadius + radius + spacing + 0.055f;
-            const float lateral = (random01(salt + 105u) - 0.5f) * 0.035f;
-            px = chainX * offset - chainZ * (along + lateral);
-            pz = chainZ * offset + chainX * (along + lateral);
+        case 1: { // Arc-shaped chain with a visible water gap around the main island.
+            const float ringDistance = 1.18f * (mainRadius + radius) + spacing + 0.045f;
+            const float requiredStep = 2.36f * radius + spacing + 0.045f;
+            const float arcStep = requiredStep / std::max(ringDistance, 0.10f);
+            const float arcAngle = chainAngle +
+                (static_cast<float>(i) -
+                 (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) * arcStep;
+            px = std::cos(arcAngle) * ringDistance;
+            pz = std::sin(arcAngle) * ringDistance;
             break;
         }
         case 2: {
             const int cluster = i % 3;
             const float clusterAngle = chainAngle + static_cast<float>(cluster) * 2.0943951f +
                 (random01(salt + 106u) - 0.5f) * 0.30f;
-            const float clusterDistance = mainRadius + radius + spacing + 0.075f;
+            const float clusterDistance = 1.18f * (mainRadius + radius) + spacing + 0.075f;
             const float localAngle = random01(salt + 108u) * 6.2831853f;
-            const float localDistance = 0.025f + random01(salt + 109u) * 0.045f +
-                                        std::max(0.0f, spacing) * 0.10f;
+            const float localDistance = 0.11f + radius * 0.75f +
+                                        std::max(0.0f, spacing) * 0.15f;
             px = std::cos(clusterAngle) * clusterDistance + std::cos(localAngle) * localDistance;
             pz = std::sin(clusterAngle) * clusterDistance + std::sin(localAngle) * localDistance;
             break;
         }
         case 3: {
             const float scatteredAngle = random01(salt + 110u) * 6.2831853f;
-            const float scatteredDistance = mainRadius + radius + spacing + 0.08f +
+            const float scatteredDistance = baseDistance + 0.08f +
                                              random01(salt + 111u) * 0.25f;
             px = std::cos(scatteredAngle) * scatteredDistance;
             pz = std::sin(scatteredAngle) * scatteredDistance;
@@ -365,6 +366,32 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         pz = std::clamp(pz, -maxCenter, maxCenter);
         islands.push_back({px, pz, radius, random01(salt + 104u) * 6.2831853f,
                            mixBits(seed ^ salt ^ 0xa54ff53au)});
+    }
+
+    // Resolve accidental satellite overlaps deterministically. The main island
+    // stays anchored; later satellites move outward from earlier islands.
+    for (int pass = 0; pass < 24; ++pass) {
+        for (std::size_t i = 1; i < islands.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                float dx = islands[i].x - islands[j].x;
+                float dz = islands[i].z - islands[j].z;
+                float distance = std::sqrt(dx * dx + dz * dz);
+                const float required = std::max(
+                    0.04f, 1.18f * (islands[i].radius + islands[j].radius) + spacing);
+                if (distance >= required) continue;
+                if (distance < 0.0001f) {
+                    dx = std::cos(islands[i].phase);
+                    dz = std::sin(islands[i].phase);
+                    distance = 1.0f;
+                }
+                const float push = (required - distance) * 0.72f;
+                const float maxCenter = std::max(0.0f, 0.94f - islands[i].radius * 1.22f);
+                islands[i].x = std::clamp(islands[i].x + dx / distance * push,
+                                          -maxCenter, maxCenter);
+                islands[i].z = std::clamp(islands[i].z + dz / distance * push,
+                                          -maxCenter, maxCenter);
+            }
+        }
     }
 
     const int rangeCount = 1 + static_cast<int>(geology % 4u);
