@@ -845,6 +845,10 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
     constexpr float seaLevel = 0.35f * kElevationScale;
     constexpr float kMetersPerDegreeLatitude = 111320.0f;
     constexpr int kWindTraceSamples = 64;
+    constexpr float kBaseCondensation = 0.018f;
+    constexpr float kOrographicCondensation = 0.85f;
+    constexpr float kMoistureRainout = 0.70f;
+    constexpr float kEvaporationRecharge = 0.0012f;
 
     ClimateField field;
     field.temperatureC.resize(count, 0.0f);
@@ -869,21 +873,30 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
 
             if (elevation <= seaLevel) continue;
 
-            // Trace an air parcel from upwind toward this sample. Ocean resets
-            // humidity; rising terrain condenses moisture and leaves a drier lee.
+            // Trace incoming air from upwind. Leaving the map is treated as
+            // open ocean, as is crossing ocean terrain, so edge approaches
+            // replenish moisture instead of sampling a clamped land boundary.
             float humidity = 0.30f;
-            float previousElevation = 0.0f;
+            float previousElevation = seaLevel;
             bool hasPrevious = false;
             for (int step = kWindTraceSamples; step >= 1; --step) {
-                const float sampleX = std::clamp(
-                    static_cast<float>(x) - windX * static_cast<float>(step),
-                    0.0f, static_cast<float>(width - 1));
-                const float sampleZ = std::clamp(
-                    static_cast<float>(z) - windZ * static_cast<float>(step),
-                    0.0f, static_cast<float>(height - 1));
+                const float sampleX = static_cast<float>(x) -
+                                      windX * static_cast<float>(step);
+                const float sampleZ = static_cast<float>(z) -
+                                      windZ * static_cast<float>(step);
+                const bool outsideMap = sampleX < 0.0f || sampleZ < 0.0f ||
+                    sampleX > static_cast<float>(width - 1) ||
+                    sampleZ > static_cast<float>(height - 1);
+
+                if (outsideMap) {
+                    humidity = 1.0f;
+                    previousElevation = seaLevel;
+                    hasPrevious = true;
+                    continue;
+                }
+
                 const float sampleElevation = map.heightAt(
                     glm::vec3{sampleX * cellSize, 0.0f, sampleZ * cellSize});
-
                 if (sampleElevation <= seaLevel) {
                     humidity = 1.0f;
                     previousElevation = seaLevel;
@@ -900,21 +913,30 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
                 const float uplift = std::max(0.0f, sampleElevation - previousElevation) /
                                      cellSize;
                 const float condensation = std::clamp(
-                    0.018f + uplift * settings.windStrength * 0.85f, 0.0f, 0.58f);
-                humidity *= 1.0f - condensation * 0.55f;
+                    kBaseCondensation +
+                        uplift * settings.windStrength * kOrographicCondensation,
+                    0.0f, 0.58f);
+                // Orographic precipitation removes moisture; weak surface
+                // recharge represents evaporation during the land crossing.
+                humidity = std::clamp(
+                    humidity * (1.0f - condensation * kMoistureRainout) +
+                        kEvaporationRecharge,
+                    0.02f, 1.0f);
                 previousElevation = sampleElevation;
             }
 
-            const float localUplift = std::max(0.0f, elevation - previousElevation) / cellSize;
+            const float localUplift = std::max(0.0f, elevation - previousElevation) /
+                                      cellSize;
             const float localCondensation = std::clamp(
-                0.018f + localUplift * settings.windStrength * 0.85f, 0.0f, 0.58f);
+                kBaseCondensation +
+                    localUplift * settings.windStrength * kOrographicCondensation,
+                0.0f, 0.58f);
             field.rainfallIndex[index] = std::clamp(
                 humidity * localCondensation * 200.0f, 0.0f, 100.0f);
         }
     }
     return field;
 }
-
 std::vector<std::uint8_t> makeTemperatureTexture(
     const world::Heightmap& map, const ClimateField& climate) {
     constexpr int scale = 4;
@@ -1015,7 +1037,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.15.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.16.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
