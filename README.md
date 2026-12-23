@@ -18,7 +18,6 @@ This is intentionally a code-first prototype. No hand-authored island meshes or 
 - Windows 10/11, x64
 - Visual Studio 2022 with Desktop development with C++
 - CMake 3.25+
-- Ninja
 - vcpkg, with `VCPKG_ROOT` set
 - A local Crease checkout (default expected location: `C:\dev\Crease`)
 
