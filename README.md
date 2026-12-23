@@ -2,7 +2,15 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.3.0 — workflow and usability update
+## Current version: 1.4.0 — archipelago layouts and river valley shaping
+
+- Adds four deterministic archipelago layouts: balanced (the previous default arrangement), island chain, clustered and scattered.
+- Layout choice is included in generation dirty-state tracking and geography export metadata.
+- Drainage carving now adds shallow valley shoulders around D8 channels. Valley width and depth respond to stream order and discharge; the existing MFD channel incision remains in place.
+- Validation checks all four layout styles for repeatability and distinct output, and checks drainage/valley shaping for deterministic finite results.
+- The 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
+
+## Previous version: 1.3.0 — workflow and usability update
 
 - The control panel can now be resized and repositioned; its size and position persist for the session.
 - Generation controls show a clear dirty-state warning whenever the entered seed or terrain settings differ from the currently displayed map.
