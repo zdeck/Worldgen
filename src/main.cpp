@@ -892,14 +892,17 @@ void applyDrainageErosion(world::Heightmap& map) {
     // the broadest high-order valley shoulders.
     constexpr int kValleySearchRadius = 7;
 
-    // First incise the active drainage cells using the existing MFD erosion
-    // response. This retains the previous channel-cutting behaviour.
+    // Incise river channels on land only. MFD accumulation spreads across
+    // hillslopes and continues through the ocean; using it as an incision mask
+    // carved broad coastal areas and left artificial streaks on the seabed.
+    // D8 stream accumulation keeps incision on the connected river network.
     for (std::size_t index = 0; index < heights.size(); ++index) {
-        if (flowField.accumulation[index] < kChannelThreshold) continue;
-        const float discharge = flowField.accumulation[index] / kChannelThreshold;
+        if (flowField.ocean[index] ||
+            flowField.streamAccumulation[index] < kChannelThreshold) continue;
+        const float discharge = flowField.streamAccumulation[index] / kChannelThreshold;
         const float incision = std::clamp(
-            0.0525f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
-            0.0f, 0.18f * map.cellSize());
+            0.035f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
+            0.0f, 0.12f * map.cellSize());
         heights[index] -= incision;
     }
 
@@ -910,13 +913,18 @@ void applyDrainageErosion(world::Heightmap& map) {
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
             const auto index = static_cast<std::size_t>(z * kSamples + x);
+            // The ocean mask is a flood-fill from map edges: only sea connected
+            // to the map boundary is treated as the river's terminal outlet.
+            // Never shape the seabed or lower the shoreline from offshore.
+            if (flowField.ocean[index]) continue;
             float strongestCut = 0.0f;
             for (int oz = -kValleySearchRadius; oz <= kValleySearchRadius; ++oz) {
                 for (int ox = -kValleySearchRadius; ox <= kValleySearchRadius; ++ox) {
                     const int sx = x + ox, sz = z + oz;
                     if (sx < 0 || sz < 0 || sx >= kSamples || sz >= kSamples) continue;
                     const auto channel = static_cast<std::size_t>(sz * kSamples + sx);
-                    if (flowField.streamAccumulation[channel] < kValleyThreshold) continue;
+                    if (flowField.ocean[channel] ||
+                        flowField.streamAccumulation[channel] < kValleyThreshold) continue;
                     const float order = static_cast<float>(
                         std::max<std::uint8_t>(flowField.streamOrder[channel], 1));
                     const float discharge = std::log2(std::max(
