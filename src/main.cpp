@@ -409,10 +409,16 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             previousRadius = radius;
         }
         const float pathLength = cumulativeLength.back();
+        // Do not normalize every requested spacing setting to the full spline:
+        // that made spacing almost cancel itself out. Keep the requested
+        // coast-to-coast distances when they fit, and compress uniformly only
+        // when the complete chain would otherwise run past the far edge.
+        const float distanceScale = desiredTotal > 0.0f
+            ? std::min(1.0f, pathLength / desiredTotal)
+            : 1.0f;
         float targetDistance = 0.0f;
         for (float desired : desiredDistances) {
-            targetDistance += desiredTotal > 0.0f
-                ? desired * pathLength / desiredTotal : 0.0f;
+            targetDistance += desired * distanceScale;
             auto upper = std::lower_bound(cumulativeLength.begin(),
                                           cumulativeLength.end(), targetDistance);
             const std::size_t index = static_cast<std::size_t>(
