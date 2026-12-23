@@ -555,7 +555,7 @@ protected:
         ImGui::Text("MOUNTAIN STRENGTH");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##mountain_strength", &m_settings.mountainStrength, 2.0f, 16.0f, "%.1f");
-        ImGui::TextDisabled("Controls the height of major ridges");
+        ImGui::TextDisabled("Controls the height of major uplifts");
 
         ImGui::Text("SURFACE ROUGHNESS");
         ImGui::SetNextItemWidth(-1.0f);
@@ -602,7 +602,6 @@ protected:
         ImGui::BulletText("Middle mouse  -  pan");
         ImGui::BulletText("W A S D / arrows  -  move");
         ImGui::BulletText("Mouse wheel  -  zoom");
-        ImGui::BulletText("R  -  regenerate with next seed");
         ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
