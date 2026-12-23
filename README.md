@@ -2,7 +2,17 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.12.2 — watershed basins and Strahler stream ordering
+## Current version: 0.13.0 — climate foundations
+
+- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
+- Adds a prevailing-wind moisture transport diagnostic. Air parcels trace upwind toward each land sample, ocean crossings replenish humidity, rising terrain produces orographic precipitation, and lee-side air loses moisture.
+- Adds configurable latitude, wind travel direction, and wind strength, with separate temperature and relative-rainfall map views.
+- Climate settings are staged and recalculated explicitly; terrain regeneration and erosion refresh the climate layers automatically.
+- Climate output is an intentionally simplified annual-climate foundation, not a calibrated weather or atmospheric simulation.
+
+## Earlier geography foundations
+
+- Watershed basins and Strahler stream ordering, derived from a deterministic steepest-descent drainage backbone while retaining multiple-flow accumulation for erosion and flow visualization.
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
