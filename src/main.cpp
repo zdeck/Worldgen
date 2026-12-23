@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <array>
+#include <iterator>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -1106,7 +1108,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.22.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.23.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1362,6 +1364,9 @@ protected:
         if (ImGui::Button("Export geography JSON", ImVec2(-1.0f, 36.0f)))
             exportGeography(terrainEntity());
         if (!m_exportStatus.empty()) ImGui::TextWrapped("%s", m_exportStatus.c_str());
+        if (ImGui::Button("Run generation validation", ImVec2(-1.0f, 32.0f)))
+            runValidationSuite();
+        if (!m_validationStatus.empty()) ImGui::TextWrapped("%s", m_validationStatus.c_str());
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -1572,6 +1577,92 @@ private:
         refreshMapTextures(terrain);
     }
 
+    void runValidationSuite() {
+        try {
+            constexpr std::array<std::uint32_t, 5> seeds{
+                1u, 42u, 1337u, 8675309u, 0xdeadbeefu
+            };
+            constexpr std::array<float, 3> scales{128.0f, 1024.0f, 4096.0f};
+            const ClimateSettings climateSettings{};
+            std::size_t testedMaps = 0;
+
+            for (const float scale : scales) {
+                std::vector<float> firstSeedHeights;
+                for (std::size_t seedIndex = 0; seedIndex < seeds.size(); ++seedIndex) {
+                    IslandSettings settings{};
+                    settings.worldSizeMeters = scale;
+                    const auto firstMap = makeIsland(seeds[seedIndex], settings);
+                    const auto repeatedMap = makeIsland(seeds[seedIndex], settings);
+                    const auto heights = readHeights(firstMap);
+                    const auto repeatedHeights = readHeights(repeatedMap);
+                    if (heights.size() != static_cast<std::size_t>(kSamples * kSamples) ||
+                        heights != repeatedHeights)
+                        throw std::runtime_error("Terrain generation is not deterministic.");
+                    if (!std::all_of(heights.begin(), heights.end(),
+                                     [](float value) { return std::isfinite(value); }))
+                        throw std::runtime_error("Terrain contains a non-finite elevation.");
+                    if (seedIndex == 0) firstSeedHeights = heights;
+                    else if (heights == firstSeedHeights)
+                        throw std::runtime_error("Different seeds produced identical terrain.");
+
+                    const auto flow = computeFlowField(firstMap);
+                    const auto repeatedFlow = computeFlowField(repeatedMap);
+                    if (flow.accumulation != repeatedFlow.accumulation ||
+                        flow.streamAccumulation != repeatedFlow.streamAccumulation ||
+                        flow.localSlope != repeatedFlow.localSlope ||
+                        flow.ocean != repeatedFlow.ocean ||
+                        flow.streamOrder != repeatedFlow.streamOrder ||
+                        flow.watershed != repeatedFlow.watershed)
+                        throw std::runtime_error("Hydrology output is not deterministic.");
+
+                    const auto climate = computeClimateField(firstMap, climateSettings);
+                    const auto repeatedClimate = computeClimateField(repeatedMap, climateSettings);
+                    if (climate.temperatureC != repeatedClimate.temperatureC ||
+                        climate.rainfallIndex != repeatedClimate.rainfallIndex)
+                        throw std::runtime_error("Climate output is not deterministic.");
+
+                    const auto bathymetry = makeBathymetry(firstMap, seeds[seedIndex]);
+                    const auto repeatedBathymetry = makeBathymetry(repeatedMap, seeds[seedIndex]);
+                    if (bathymetry != repeatedBathymetry)
+                        throw std::runtime_error("Bathymetry output is not deterministic.");
+
+                    const auto expectedCount = static_cast<std::size_t>(kSamples * kSamples);
+                    if (flow.streamAccumulation.size() != expectedCount ||
+                        flow.streamOrder.size() != expectedCount ||
+                        flow.watershed.size() != expectedCount ||
+                        climate.temperatureC.size() != expectedCount ||
+                        climate.rainfallIndex.size() != expectedCount ||
+                        bathymetry.size() != expectedCount)
+                        throw std::runtime_error("A generated geography layer has an invalid size.");
+
+                    for (std::size_t i = 0; i < expectedCount; ++i) {
+                        const bool isLand = heights[i] > 0.35f * firstMap.cellSize();
+                        if (!std::isfinite(climate.temperatureC[i]) ||
+                            !std::isfinite(climate.rainfallIndex[i]) ||
+                            !std::isfinite(bathymetry[i]) || bathymetry[i] < 0.0f)
+                            throw std::runtime_error("Climate or bathymetry contains invalid values.");
+                        if (isLand && bathymetry[i] != 0.0f)
+                            throw std::runtime_error("Bathymetry is non-zero on a land sample.");
+                        const auto biome = isLand
+                            ? static_cast<std::uint8_t>(classifyBiome(
+                                climate.temperatureC[i], climate.rainfallIndex[i], heights[i]))
+                            : static_cast<std::uint8_t>(255);
+                        if ((isLand && biome > 8) || (!isLand && biome != 255))
+                            throw std::runtime_error("Biome classification contains an invalid ID.");
+                    }
+                    ++testedMaps;
+                }
+            }
+
+            m_validationStatus = std::format(
+                "PASS: {} seed/scale combinations; deterministic terrain, hydrology, climate "
+                "and bathymetry; distinct seeds; layer sizes and value domains valid.",
+                testedMaps);
+        } catch (const std::exception& error) {
+            m_validationStatus = std::string("FAILED: ") + error.what();
+        }
+    }
+
     void exportGeography(Entity terrain) {
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) {
             m_exportStatus = "Export failed: no generated terrain is available.";
@@ -1623,7 +1714,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "0.22.0";
+            document["generator_version"] = "0.23.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1677,17 +1768,72 @@ private:
             std::filesystem::create_directories(exportDirectory);
             const auto outputPath = exportDirectory /
                 std::format("worldgen_{}.json", m_seed);
+            const auto validateDocument = [&](const json& candidate) {
+                if (candidate.at("format") != "worldgen-geography" ||
+                    candidate.at("format_version") != 1 ||
+                    candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
+                const auto& grid = candidate.at("grid");
+                if (grid.at("width_samples").get<int>() != width ||
+                    grid.at("height_samples").get<int>() != height ||
+                    std::abs(grid.at("cell_size_m").get<float>() - map.cellSize()) > 0.0001f)
+                    return false;
+
+                const auto& layers = candidate.at("layers");
+                constexpr std::array<const char*, 9> layerNames{
+                    "elevation_m", "bathymetry_depth_m", "land_mask",
+                    "stream_accumulation_d8", "stream_order_strahler", "watershed_id",
+                    "temperature_c", "rainfall_index", "biome_id"
+                };
+                const auto expectedCount = static_cast<std::size_t>(width * height);
+                for (const char* name : layerNames) {
+                    const auto& values = layers.at(name);
+                    if (!values.is_array() || values.size() != expectedCount) return false;
+                    for (const auto& value : values) {
+                        if (!value.is_number() || !std::isfinite(value.get<double>())) return false;
+                    }
+                }
+                const auto& depths = layers.at("bathymetry_depth_m");
+                const auto& landMask = layers.at("land_mask");
+                const auto& biomeIds = layers.at("biome_id");
+                for (std::size_t i = 0; i < expectedCount; ++i) {
+                    const int isLand = landMask[i].get<int>();
+                    const int biomeId = biomeIds[i].get<int>();
+                    if ((isLand != 0 && isLand != 1) ||
+                        (isLand == 1 && (biomeId < 0 || biomeId > 8 ||
+                                         depths[i].get<double>() != 0.0)) ||
+                        (isLand == 0 && biomeId != 255) ||
+                        depths[i].get<double>() < 0.0) return false;
+                }
+                return true;
+            };
+
+            const std::string serialized = document.dump(2);
+            const json roundTrip = json::parse(serialized);
+            if (!validateDocument(roundTrip) || roundTrip != document)
+                throw std::runtime_error("JSON serialization integrity validation failed.");
+
             std::ofstream output(outputPath, std::ios::binary | std::ios::trunc);
             if (!output) {
                 m_exportStatus = "Export failed: could not open " + outputPath.string();
                 return;
             }
-            output << document.dump(2) << '\n';
+            output << serialized << '\n';
+            output.close();
             if (!output) {
                 m_exportStatus = "Export failed while writing " + outputPath.string();
                 return;
             }
-            m_exportStatus = "Exported " + outputPath.string();
+
+            std::ifstream verificationInput(outputPath, std::ios::binary);
+            if (!verificationInput)
+                throw std::runtime_error("Could not reopen the completed export for verification.");
+            const json writtenDocument = json::parse(
+                std::string(std::istreambuf_iterator<char>(verificationInput),
+                            std::istreambuf_iterator<char>()));
+            if (!validateDocument(writtenDocument) || writtenDocument != document)
+                throw std::runtime_error("Written JSON failed read-back integrity validation.");
+
+            m_exportStatus = "Exported and verified " + outputPath.string();
         } catch (const std::exception& error) {
             m_exportStatus = std::string("Export failed: ") + error.what();
         }
@@ -1754,6 +1900,7 @@ private:
     int m_displayMode = 0;
     bool m_climateDirty = false;
     std::string m_exportStatus;
+    std::string m_validationStatus;
     bool m_rWasDown = false;
     std::uint32_t m_thermalPasses = 0;
     std::uint32_t m_drainagePasses = 0;
