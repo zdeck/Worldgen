@@ -99,7 +99,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.2", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
