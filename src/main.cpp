@@ -887,7 +887,10 @@ void applyDrainageErosion(world::Heightmap& map) {
     const auto flowField = computeFlowField(map);
     constexpr float kChannelThreshold = 18.0f;
     constexpr float kValleyThreshold = 24.0f;
-    constexpr int kValleySearchRadius = 4;
+    // Valleys need to span several 32 m source samples to read as landforms
+    // at the full-island scale. Keep the search bounded, but large enough for
+    // the broadest high-order valley shoulders.
+    constexpr int kValleySearchRadius = 7;
 
     // First incise the active drainage cells using the existing MFD erosion
     // response. This retains the previous channel-cutting behaviour.
@@ -918,15 +921,20 @@ void applyDrainageErosion(world::Heightmap& map) {
                         std::max<std::uint8_t>(flowField.streamOrder[channel], 1));
                     const float discharge = std::log2(std::max(
                         flowField.streamAccumulation[channel] / kValleyThreshold, 1.0f));
-                    const float width = 0.70f + 0.42f * std::min(order, 4.0f) +
-                                        0.12f * std::min(discharge, 3.0f);
+                    const float width = 0.85f + 0.55f * std::min(order, 4.0f) +
+                                        0.18f * std::min(discharge, 3.0f);
                     const float distanceSquared = static_cast<float>(ox * ox + oz * oz);
-                    if (distanceSquared > width * width * 8.0f) continue;
+                    // Two-sigma cutoff retains a soft shoulder without allowing
+                    // a valley's influence to spread across the whole island.
+                    if (distanceSquared > width * width * 4.0f) continue;
                     const float profile = std::exp(-distanceSquared /
                                                    (2.0f * width * width));
+                    // The previous 1-2 m shoulder cuts were too subtle against
+                    // 32 m terrain samples. Scale depth with stream order and
+                    // discharge so trunk rivers form readable, gradual valleys.
                     const float depth = map.cellSize() *
-                        (0.012f + 0.010f * std::min(order, 4.0f)) *
-                        (1.0f + 0.12f * std::min(discharge, 3.0f));
+                        (0.055f + 0.025f * std::min(order, 4.0f)) *
+                        (1.0f + 0.18f * std::min(discharge, 3.0f));
                     strongestCut = std::max(strongestCut, depth * profile);
                 }
             }
