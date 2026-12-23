@@ -568,7 +568,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
         const float gx=static_cast<float>(x)/scale,gz=static_cast<float>(z)/scale;
         const float elevation=map.heightAt(glm::vec3{gx*map.cellSize(),0.0f,gz*map.cellSize()});
         glm::vec3 color;
-        if(elevation>0.35f*kElevationScale) color={92,105,91};
+        if(elevation>0.35f*kElevationScale) color=glm::vec3{92.0f,105.0f,91.0f};
         else {
             const float d=depthAt(gx,gz); color=colorAt(d);
             if(std::abs(std::fmod(d,250.0f)-125.0f)<7.0f) color*=0.82f;
