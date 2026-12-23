@@ -335,7 +335,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         case 1: { // Long, gently irregular island chain.
             const float along = (static_cast<float>(i) -
                 (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) *
-                (0.24f + radius * 0.62f + settings.satelliteSpacingMeters / 4096.0f);
+                (0.08f + radius * 0.45f + settings.satelliteSpacingMeters / 8192.0f);
             const float lateral = (random01(salt + 105u) - 0.5f) * 0.12f;
             px = chainX * (0.18f + along) - chainZ * lateral;
             pz = chainZ * (0.18f + along) + chainX * lateral;
@@ -1280,7 +1280,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.3.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.4.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1797,6 +1797,24 @@ private:
             const ClimateSettings climateSettings{};
             std::size_t testedMaps = 0;
 
+            // Exercise every archipelago layout independently of the default
+            // settings, checking repeatability and that styles are not aliases.
+            {
+                std::vector<float> balancedHeights;
+                for (int style = 0; style < 4; ++style) {
+                    IslandSettings layoutSettings{};
+                    layoutSettings.worldSizeMeters = 1024.0f;
+                    layoutSettings.layoutStyle = style;
+                    const auto layoutA = readHeights(makeIsland(1337u, layoutSettings));
+                    const auto layoutB = readHeights(makeIsland(1337u, layoutSettings));
+                    if (layoutA != layoutB)
+                        throw std::runtime_error("An archipelago layout is not deterministic.");
+                    if (style == 0) balancedHeights = layoutA;
+                    else if (layoutA == balancedHeights)
+                        throw std::runtime_error("Archipelago layout styles produced identical terrain.");
+                }
+            }
+
             for (const float scale : scales) {
                 std::vector<float> firstSeedHeights;
                 for (std::size_t seedIndex = 0; seedIndex < seeds.size(); ++seedIndex) {
@@ -1825,6 +1843,19 @@ private:
                         flow.streamOrder != repeatedFlow.streamOrder ||
                         flow.watershed != repeatedFlow.watershed)
                         throw std::runtime_error("Hydrology output is not deterministic.");
+
+                    if (seedIndex == 0) {
+                        auto erodedA = firstMap;
+                        auto erodedB = repeatedMap;
+                        applyDrainageErosion(erodedA);
+                        applyDrainageErosion(erodedB);
+                        const auto erodedHeightsA = readHeights(erodedA);
+                        const auto erodedHeightsB = readHeights(erodedB);
+                        if (erodedHeightsA != erodedHeightsB ||
+                            !std::all_of(erodedHeightsA.begin(), erodedHeightsA.end(),
+                                [](float value) { return std::isfinite(value); }))
+                            throw std::runtime_error("River valley shaping is not deterministic or produced invalid heights.");
+                    }
 
                     const auto climate = computeClimateField(firstMap, climateSettings);
                     const auto repeatedClimate = computeClimateField(repeatedMap, climateSettings);
@@ -1949,7 +1980,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.3.0";
+            document["generator_version"] = "1.4.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2007,7 +2038,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.3.0" ||
+                    candidate.at("generator_version") != "1.4.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
