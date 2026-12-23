@@ -5,7 +5,6 @@
 #include <memory>
 #include <numeric>
 #include <vector>
-#include <vector>
 
 #include <imgui.h>
 
