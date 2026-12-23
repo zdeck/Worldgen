@@ -770,7 +770,6 @@ void applyDrainageErosion(world::Heightmap& map) {
     // grows with Strahler order and discharge, while headwaters remain narrow.
     // The maximum influence is used rather than summing nearby channel cells,
     // preventing confluences from producing excessively deep pits.
-    const auto original = readHeights(map);
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
             const auto index = static_cast<std::size_t>(z * kSamples + x);
