@@ -5,7 +5,7 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 ## Current version: 1.4.0 — archipelago layouts and river valley shaping
 
 - Adds four deterministic archipelago layouts: balanced (the previous default arrangement), island chain, clustered and scattered.
-- Layout choice is included in generation dirty-state tracking and geography export metadata.
+- Layout choice is included in generation dirty-state tracking and geography export metadata: 0 = balanced, 1 = island chain, 2 = clustered, 3 = scattered.
 - Drainage carving now adds shallow valley shoulders around D8 channels. Valley width and depth respond to stream order and discharge; the existing MFD channel incision remains in place.
 - Validation checks all four layout styles for repeatability and distinct output, and checks drainage/valley shaping for deterministic finite results.
 - The 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
