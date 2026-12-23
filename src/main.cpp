@@ -182,7 +182,7 @@ protected:
         ImGui::Text("GENERATION");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputScalar("Seed##world_seed", ImGuiDataType_U32, &m_seed);
-        if (ImGui::Button("Generate new island", ImVec2(-1.0f, 38.0f))) regenerate();
+        if (ImGui::Button("Generate new island", ImVec2(-1.0f, 38.0f))) regenerate(false);
         ImGui::TextDisabled("R  /  Generate a new island");
 
         ImGui::Spacing();
@@ -256,8 +256,8 @@ private:
         m_camera.transform.rotation = glm::quatLookAtRH(glm::normalize(-offset), glm::vec3(0, 1, 0));
     }
 
-    void regenerate() {
-        ++m_seed;
+    void regenerate(bool advanceSeed = true) {
+        if (advanceSeed) ++m_seed;
         Entity terrain = m_scene.findByName("Generated Island");
         if (terrain.valid() && terrain.has<TerrainComponent>())
             terrain.get<TerrainComponent>().heightmap = makeIsland(m_seed);
