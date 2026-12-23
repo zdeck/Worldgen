@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.12.0 — watershed basins and Strahler stream ordering
+## Current version: 0.12.1 — watershed basins and Strahler stream ordering
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
