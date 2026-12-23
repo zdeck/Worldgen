@@ -758,9 +758,9 @@ protected:
             ImGui::TextDisabled("Brown-grey: 12-32 deg  |  Grey: over 32 deg");
             ImGui::TextDisabled("Subtle bands: 4 m elevation intervals");
         } else {
-            ImGui::TextDisabled("Pale teal: nearshore  |  Blue: shelf and slope");
-            ImGui::TextDisabled("Dark blue: deep ocean  |  Contours: 250 m intervals");
-            ImGui::TextDisabled("Land is muted; depth is stored independently.");
+            ImGui::TextDisabled("0-60 m: shelf  |  60-500 m: upper slope");
+            ImGui::TextDisabled("500-1,800 m: lower slope  |  1,800-4,500 m: deep");
+            ImGui::TextDisabled("250 m contours; land is muted, elevation unchanged.");
         }
 
         ImGui::Spacing();
