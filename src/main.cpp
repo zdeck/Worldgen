@@ -315,14 +315,50 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     std::vector<IslandShape> islands;
     const float mainRadius = 0.34f * (settings.landmassSize / 0.62f);
     const float spacing = settings.satelliteSpacingMeters / std::max(settings.worldSizeMeters, 1.0f);
-    islands.push_back({0.0f, 0.0f, mainRadius, 0.7f, mixBits(seed ^ 0x3c6ef372u)});
     const float chainAngle = random01(0x71c3a5d9u) * 6.2831853f;
+    const float mainMaxCenter = std::max(0.0f, 0.94f - mainRadius * 1.22f);
+    const float mainCenterX = settings.layoutStyle == 1
+        ? -std::copysign(mainMaxCenter, std::cos(chainAngle)) : 0.0f;
+    const float mainCenterZ = settings.layoutStyle == 1
+        ? -std::copysign(mainMaxCenter, std::sin(chainAngle)) : 0.0f;
+    islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
+                       mixBits(seed ^ 0x3c6ef372u)});
+
+    float chainFitScale = 1.0f;
+    if (settings.layoutStyle == 1 && settings.satelliteCount > 0) {
+        float desiredLength = 0.0f;
+        float largestRadius = 0.0f;
+        float previousRadius = mainRadius;
+        for (int i = 0; i < settings.satelliteCount; ++i) {
+            const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
+            const float radius = (0.11f + random01(salt + 103u) * 0.06f) *
+                                 settings.satelliteSize;
+            desiredLength += previousRadius + radius + spacing + 0.035f;
+            previousRadius = radius;
+            largestRadius = std::max(largestRadius, radius);
+        }
+        const float edgeLimit = std::max(0.0f, 0.94f - largestRadius * 1.22f);
+        const float forwardX = std::cos(chainAngle);
+        const float forwardZ = std::sin(chainAngle);
+        float availableLength = std::numeric_limits<float>::max();
+        if (std::abs(forwardX) > 0.0001f)
+            availableLength = std::min(availableLength,
+                (edgeLimit - mainCenterX * std::copysign(1.0f, forwardX)) /
+                std::abs(forwardX));
+        if (std::abs(forwardZ) > 0.0001f)
+            availableLength = std::min(availableLength,
+                (edgeLimit - mainCenterZ * std::copysign(1.0f, forwardZ)) /
+                std::abs(forwardZ));
+        if (desiredLength > 0.0f)
+            chainFitScale = std::min(1.0f, std::max(0.0f, availableLength) / desiredLength);
+    }
+
     for (int i = 0; i < settings.satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
         const float angle = random01(salt + 101u) * 6.2831853f;
         float radius = (0.11f + random01(salt + 103u) * 0.06f) * settings.satelliteSize;
         const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
-        const float baseDistance = 1.18f * (mainRadius + radius) + spacing + spacingJitter;
+        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
@@ -336,22 +372,23 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     (0.11f + random01(previousSalt + 103u) * 0.06f) * settings.satelliteSize;
                 along += previousRadius + radius + spacing + 0.035f;
             }
+            along *= chainFitScale;
             const float progress = static_cast<float>(i + 1) /
                                    static_cast<float>(std::max(settings.satelliteCount, 1));
-            const float bend = 0.20f * progress * progress;
+            const float bend = 0.10f * progress * progress;
             const float forwardX = std::cos(chainAngle);
             const float forwardZ = std::sin(chainAngle);
             const float sideX = -forwardZ;
             const float sideZ = forwardX;
-            px = forwardX * along + sideX * bend;
-            pz = forwardZ * along + sideZ * bend;
+            px = mainCenterX + forwardX * along + sideX * bend;
+            pz = mainCenterZ + forwardZ * along + sideZ * bend;
             break;
         }
         case 2: {
             const int cluster = i % 3;
             const float clusterAngle = chainAngle + static_cast<float>(cluster) * 2.0943951f +
                 (random01(salt + 106u) - 0.5f) * 0.30f;
-            const float clusterDistance = 1.18f * (mainRadius + radius) + spacing + 0.075f;
+            const float clusterDistance = mainRadius + radius + spacing;
             const float localAngle = random01(salt + 108u) * 6.2831853f;
             const float localDistance = 0.11f + radius * 0.75f +
                                         std::max(0.0f, spacing) * 0.15f;
@@ -391,7 +428,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 // link in a deliberately trailing Chain.
                 if (j == 0) continue;
                 const float required = std::max(
-                    0.0f, 1.18f * (islands[i].radius + islands[j].radius) + spacing);
+                    0.0f, islands[i].radius + islands[j].radius + spacing);
                 if (distance >= required) continue;
                 if (distance < 0.0001f) {
                     dx = std::cos(islands[i].phase);
@@ -422,8 +459,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const std::uint32_t salt = 0x9e3779b9u * static_cast<std::uint32_t>(i + 1);
         ranges.push_back({
             random01(salt + 1u) * 3.14159265f,
-            (random01(salt + 2u) - 0.5f) * 0.34f,
-            (random01(salt + 3u) - 0.5f) * 0.34f,
+            mainCenterX + (random01(salt + 2u) - 0.5f) * 0.34f,
+            mainCenterZ + (random01(salt + 3u) - 0.5f) * 0.34f,
             0.34f + random01(salt + 4u) * 0.38f,
             0.045f + random01(salt + 5u) * 0.075f,
             0.42f + random01(salt + 6u) * 0.48f,
@@ -434,8 +471,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     for (int i = 0; i < massifCount; ++i) {
         const std::uint32_t salt = 0x85ebca6bu * static_cast<std::uint32_t>(i + 1);
         massifs.push_back({
-            (random01(salt + 21u) - 0.5f) * 0.68f,
-            (random01(salt + 22u) - 0.5f) * 0.68f,
+            mainCenterX + (random01(salt + 21u) - 0.5f) * 0.68f,
+            mainCenterZ + (random01(salt + 22u) - 0.5f) * 0.68f,
             0.12f + random01(salt + 23u) * 0.19f,
             0.10f + random01(salt + 24u) * 0.18f,
             random01(salt + 25u) * 6.2831853f,
@@ -445,8 +482,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     for (int i = 0; i < coneCount; ++i) {
         const std::uint32_t salt = 0xc2b2ae35u * static_cast<std::uint32_t>(i + 1);
         cones.push_back({
-            (random01(salt + 41u) - 0.5f) * 0.78f,
-            (random01(salt + 42u) - 0.5f) * 0.78f,
+            mainCenterX + (random01(salt + 41u) - 0.5f) * 0.78f,
+            mainCenterZ + (random01(salt + 42u) - 0.5f) * 0.78f,
             0.055f + random01(salt + 43u) * 0.075f,
             0.55f + random01(salt + 44u) * 0.75f
         });
@@ -459,8 +496,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     for (int i = 0; i < basinCount; ++i) {
         const std::uint32_t salt = 0x27d4eb2du * static_cast<std::uint32_t>(i + 1);
         basins.push_back({
-            (random01(salt + 61u) - 0.5f) * 0.48f,
-            (random01(salt + 62u) - 0.5f) * 0.48f,
+            mainCenterX + (random01(salt + 61u) - 0.5f) * 0.48f,
+            mainCenterZ + (random01(salt + 62u) - 0.5f) * 0.48f,
             0.18f + random01(salt + 63u) * 0.16f,
             0.35f + random01(salt + 64u) * 0.55f
         });
