@@ -4,6 +4,8 @@
 #include <format>
 #include <memory>
 
+#include <imgui.h>
+
 #include <glm/gtc/quaternion.hpp>
 
 #include <crease/Crease.h>
@@ -94,8 +96,8 @@ public:
 
 protected:
     void onStart() override {
-        m_assets.init("assets");
-        m_frame.init(device(), m_shaders, "assets/shaders");
+        m_assets.init(WORLDGEN_CREASE_ASSET_DIR);
+        m_frame.init(device(), m_shaders, std::filesystem::path(WORLDGEN_CREASE_ASSET_DIR) / "shaders");
 
         Entity terrain = m_scene.createEntity("Generated Island");
         auto& terrainData = terrain.add<TerrainComponent>();
@@ -118,7 +120,7 @@ protected:
         setCameraPosition();
     }
 
-    void onUpdate(double) override {
+    void onUpdate(double frameDt) override {
         const auto& in = input();
         if (in.wasKeyPressed(Key::R)) regenerate();
 
@@ -135,7 +137,7 @@ protected:
         }
 
         const float speed = m_camera.projection.orthoHeight * 0.65f;
-        const float dt = 1.0f / 60.0f;
+        const float dt = static_cast<float>(std::clamp(frameDt, 0.0, 0.05));
         if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
         if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) m_target.x += speed * dt;
         if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    m_target.z -= speed * dt;
