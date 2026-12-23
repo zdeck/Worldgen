@@ -373,8 +373,18 @@ protected:
 
         ImGui::Spacing();
         ImGui::TextDisabled("Settings are staged until you generate.");
-        if (ImGui::Button("Apply settings / Generate island", ImVec2(-1.0f, 42.0f)))
+        if (ImGui::Button("Generate island  [R]", ImVec2(-1.0f, 42.0f)))
             regenerate(false);
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Text("TERRAIN MODIFIERS");
+        ImGui::TextDisabled("Each click applies one pass to the current terrain.");
+        if (ImGui::Button("Thermal erosion", ImVec2(-1.0f, 36.0f)))
+            applyModifier(true);
+        if (ImGui::Button("Drainage / river carving", ImVec2(-1.0f, 36.0f)))
+            applyModifier(false);
+        ImGui::Text("Thermal passes: %u  |  Drainage passes: %u", m_thermalPasses, m_drainagePasses);
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -401,6 +411,7 @@ protected:
         ImGui::BulletText("Middle mouse  -  pan");
         ImGui::BulletText("W A S D / arrows  -  move");
         ImGui::BulletText("Mouse wheel  -  zoom");
+        ImGui::BulletText("R  -  regenerate with next seed");
         ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
