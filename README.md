@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.23.0 — deterministic generation and export integrity validation
+## Current version: 1.0.0 — initial stable release
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -121,11 +121,11 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 Worldgen is separate from Caravel and from Crease's water-rendering work. Generated geography is intended to become independent data layers (elevation, bathymetry, land/water mask, drainage, climate and biome data) with a game-neutral export format.
 
-The original implementation roadmap is complete. Worldgen 1.0 is gated on the local Windows build and the validation checks above passing.
+The original implementation roadmap is complete. Worldgen 1.0 has passed the local Windows build, multi-seed determinism suite, and geography export integrity checks.
 
 ## Current limitations
 
 - Bathymetry remains a first-pass depth field, not a physically simulated seafloor. The v1 export records native-resolution data layers; diagnostic display textures are not exported.
 - Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; coastal shape now has multi-scale variation, but shoreline resolution remains limited by the 32 m source heightmap spacing.
 - The terrain is not a full tectonic or sediment-transport simulation.
-- Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
+- Generation and export validation are deterministic within the same build/platform; cross-platform floating-point identity is not guaranteed.
