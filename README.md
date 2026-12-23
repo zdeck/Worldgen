@@ -2,17 +2,19 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.9.2 — terrain color detail and navigation correction
+## Current version: 0.10.0 — independent ocean bathymetry
 
 - Seeded archipelago layouts with one primary island and several smaller satellite islands.
 - Independent island coastlines with irregular coves and points.
 - Seed-specific mountain ranges, broad massifs, volcanic cones and interior basins.
 - Thermal relaxation and drainage-based river carving as separate, repeatable terrain modifiers.
-- Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. The world-aligned terrain texture spans the full 4,096 m map extent and is evaluated at 4x the heightmap sample density for crisper color boundaries.
+- Independent ocean-depth data generated outward from the coastline, with a shallow continental shelf, continental slope and deeper offshore basin.
+- A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
+- Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
 - 4,096 × 4,096 m map dimensions (4.096 km per side), with 32 m sample spacing.
-- Elevation and erosion thresholds scaled consistently with the larger horizontal world units.
-- Enlarged satellite islands with spacing tuned to keep them distinct.
+
+Bathymetry is currently a generated data layer held separately from the terrain heightmap. Its shelf widths and depth profile are first-pass parameters for inspection and calibration, not a physical ocean simulation.
 
 The terrain generator is code-first: island placement and geological features are generated from the seed rather than selected from hand-authored maps.
 
@@ -69,14 +71,14 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 Planned progression:
 
 1. Continue improving archipelago placement and island-scale geological variation.
-2. Add ocean bathymetry, continental shelves and coastal processes.
+2. Calibrate ocean bathymetry, continental shelves and coastal gradients.
 3. Expand watersheds and erosion beyond the current prototype modifiers.
 4. Add tectonic and climate systems.
 5. Establish stable import/export and automated generation tests.
 
 ## Current limitations
 
-- Ocean color is inferred from low-elevation heightfield cells; realistic bathymetry and a separate ocean-depth data layer are not yet implemented.
-- Island elevations are a first-pass kilometre-scale model; settlement-friendly coastal gradients and sea-level distribution still need calibration.
+- Bathymetry is a separate first-pass depth field derived from distance to shore; it is not yet a physically simulated seafloor or exported data layer.
+- Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; settlement-friendly coastal gradients and sea-level distribution still need calibration.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
