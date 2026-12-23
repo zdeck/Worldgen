@@ -326,15 +326,25 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
-        case 1: { // Arc-shaped chain with a visible water gap around the main island.
-            const float ringDistance = 1.18f * (mainRadius + radius) + spacing + 0.045f;
-            const float requiredStep = 2.36f * radius + spacing + 0.045f;
-            const float arcStep = requiredStep / std::max(ringDistance, 0.10f);
-            const float arcAngle = chainAngle +
-                (static_cast<float>(i) -
-                 (static_cast<float>(settings.satelliteCount) - 1.0f) * 0.5f) * arcStep;
-            px = std::cos(arcAngle) * ringDistance;
-            pz = std::sin(arcAngle) * ringDistance;
+        case 1: { // A one-ended, gently bending chain that trails away from the main island.
+            const float firstDistance = mainRadius + radius + spacing + 0.035f;
+            float along = firstDistance;
+            for (int previous = 0; previous < i; ++previous) {
+                const std::uint32_t previousSalt =
+                    0x165667b1u * static_cast<std::uint32_t>(previous + 1);
+                const float previousRadius =
+                    (0.11f + random01(previousSalt + 103u) * 0.06f) * settings.satelliteSize;
+                along += previousRadius + radius + spacing + 0.035f;
+            }
+            const float progress = static_cast<float>(i + 1) /
+                                   static_cast<float>(std::max(settings.satelliteCount, 1));
+            const float bend = 0.20f * progress * progress;
+            const float forwardX = std::cos(chainAngle);
+            const float forwardZ = std::sin(chainAngle);
+            const float sideX = -forwardZ;
+            const float sideZ = forwardX;
+            px = forwardX * along + sideX * bend;
+            pz = forwardZ * along + sideZ * bend;
             break;
         }
         case 2: {
@@ -375,8 +385,13 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 float dx = islands[i].x - islands[j].x;
                 float dz = islands[i].z - islands[j].z;
                 float distance = std::sqrt(dx * dx + dz * dz);
+                // Balanced layout intentionally permits satellites to overlap
+                // the main island at tight/negative spacing. Separation is only
+                // enforced between satellites, never between a satellite and
+                // the anchored main landmass.
+                if (settings.layoutStyle == 0 && j == 0) continue;
                 const float required = std::max(
-                    0.04f, 1.18f * (islands[i].radius + islands[j].radius) + spacing);
+                    0.0f, 1.18f * (islands[i].radius + islands[j].radius) + spacing);
                 if (distance >= required) continue;
                 if (distance < 0.0001f) {
                     dx = std::cos(islands[i].phase);
