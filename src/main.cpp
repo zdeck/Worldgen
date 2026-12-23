@@ -199,9 +199,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
 
     // Construct an archipelago layout once per seed. The main island anchors
     // the group; smaller islands form an irregular, non-uniform chain around it.
-    struct IslandShape { float x, z, radius, phase; };
+    struct IslandShape { float x, z, radius, phase; std::uint32_t coastSeed; };
     std::vector<IslandShape> islands;
-    islands.push_back({0.0f, 0.0f, 0.38f * (settings.landmassSize / 0.78f), 0.7f});
+    islands.push_back({0.0f, 0.0f, 0.38f * (settings.landmassSize / 0.78f),
+                       0.7f, mixBits(seed ^ 0x3c6ef372u)});
     const int satelliteCount = 2 + static_cast<int>((geology >> 23) % 4u);
     for (int i = 0; i < satelliteCount; ++i) {
         const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
@@ -210,7 +211,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const float radius = (0.15f + random01(salt + 103u) * 0.08f) *
                              (0.85f + settings.landmassSize * 0.20f);
         islands.push_back({std::cos(angle) * distance, std::sin(angle) * distance,
-                           radius, random01(salt + 104u) * 6.2831853f});
+                           radius, random01(salt + 104u) * 6.2831853f,
+                           mixBits(seed ^ salt ^ 0xa54ff53au)});
     }
 
     const int rangeCount = 1 + static_cast<int>(geology % 4u);
@@ -273,10 +275,26 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 const float iz = dz - island.z;
                 const float angle = std::atan2(iz, ix);
                 const float radial = std::sqrt(ix * ix + iz * iz);
-                const float coastline = island.radius +
-                    0.10f * island.radius * std::sin(angle * 3.0f + island.phase) +
-                    0.055f * island.radius * std::sin(angle * 7.0f - island.phase * 0.7f);
-                const float edge = std::clamp((coastline - radial) / 0.13f, 0.0f, 1.0f);
+                // Sample coherent noise around a unit circle so the shoreline
+                // perturbation is seamless where the polar angle wraps. Broad
+                // lobes create bays and headlands; smaller scales break them
+                // into coves and points without adding sub-sample noise.
+                const float coastX = std::cos(angle);
+                const float coastZ = std::sin(angle);
+                const float broadCoast = valueNoise(
+                    coastX * 2.8f + 13.0f, coastZ * 2.8f - 7.0f, island.coastSeed);
+                const float mediumCoast = valueNoise(
+                    coastX * 6.5f - 19.0f, coastZ * 6.5f + 5.0f, island.coastSeed ^ 0x9e3779b9u);
+                const float fineCoast = valueNoise(
+                    coastX * 12.0f + 3.0f, coastZ * 12.0f + 29.0f, island.coastSeed ^ 0x85ebca6bu);
+                const float coastline = island.radius * (
+                    1.0f +
+                    0.075f * std::sin(angle * 3.0f + island.phase) +
+                    0.035f * std::sin(angle * 7.0f - island.phase * 0.7f) +
+                    0.105f * broadCoast +
+                    0.050f * mediumCoast +
+                    0.020f * fineCoast);
+                const float edge = std::clamp((coastline - radial) / 0.105f, 0.0f, 1.0f);
                 mask = std::max(mask, smooth(edge));
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
