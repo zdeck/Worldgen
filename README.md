@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.21.1 — terrain overlay scale correction
+## Current version: 0.21.2 — seed handling and inland moisture refinement
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -33,6 +33,8 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
 - Configurable square world dimensions from 128 × 128 m to 4,096 × 4,096 m, with a fixed 129 × 129 heightmap. Sample spacing and vertical terrain scale adjust together.
 - Terrain overlay UV scale is recalculated on each generation so all diagnostic layers cover the full map at every island scale.
+- The Generate button reuses the entered seed; the R hotkey generates a new random seed.
+- Windward moisture traces the full upwind map extent, uses a scale-relative local uplift fetch, and retains more humidity inland to carry precipitation farther toward interior ridges.
 
 Bathymetry is currently a generated data layer held separately from the terrain heightmap. Its shelf widths and depth profile are first-pass parameters for inspection and calibration, not a physical ocean simulation.
 
