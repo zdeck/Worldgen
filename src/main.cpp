@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <exception>
+#include <stdexcept>
 #include <random>
 #include <functional>
 #include <memory>
@@ -1771,11 +1772,16 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
+                    candidate.at("generator_version") != "0.23.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
                     grid.at("height_samples").get<int>() != height ||
-                    std::abs(grid.at("cell_size_m").get<float>() - map.cellSize()) > 0.0001f)
+                    std::abs(grid.at("cell_size_m").get<float>() - map.cellSize()) > 0.0001f ||
+                    std::abs(grid.at("world_width_m").get<float>() -
+                             static_cast<float>(map.cellsX()) * map.cellSize()) > 0.01f ||
+                    std::abs(grid.at("world_height_m").get<float>() -
+                             static_cast<float>(map.cellsZ()) * map.cellSize()) > 0.01f)
                     return false;
 
                 const auto& layers = candidate.at("layers");
