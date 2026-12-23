@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.22.0 — game-neutral geography export
+## Current version: 0.23.0 — deterministic generation and export integrity validation
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -39,6 +39,14 @@ All nine data layers use the native heightmap grid (129 × 129 samples), flatten
 | `biome_id` | Categorical biome identifier listed in `biome_ids`; 255 denotes ocean |
 
 Biome IDs are stable within format version 1: tropical rainforest 0, tropical seasonal 1, hot desert 2, temperate forest 3, temperate grassland 4, dry shrubland 5, boreal forest 6, tundra 7, alpine 8 and ocean 255. The export contains data only: it does not prescribe game objects, vegetation, resource placement, navigability or rendering.
+
+## Validation
+
+The Geography Export panel includes **Run generation validation**. It checks five fixed seeds (1, 42, 1337, 8675309 and 0xDEADBEEF) at 128 m, 1,024 m and 4,096 m world scales (15 seed/scale combinations). For each case it verifies exact repeatability of terrain, hydrology, climate and bathymetry; distinct terrain across the selected seeds; expected native layer sizes; finite numeric values; valid biome IDs; and zero bathymetry on land.
+
+Every geography export is also checked before it is written: the JSON is serialized and parsed again, all nine layer arrays are checked against the grid dimensions, numeric values are checked for finiteness, and land-mask/biome/bathymetry relationships are validated. The completed file is then reopened and parsed to verify that the on-disk document matches the generated document.
+
+These checks run locally in the application; no CI or external build service is required.
 
 ## Earlier geography foundations
 
@@ -113,9 +121,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 Worldgen is separate from Caravel and from Crease's water-rendering work. Generated geography is intended to become independent data layers (elevation, bathymetry, land/water mask, drainage, climate and biome data) with a game-neutral export format.
 
-Remaining progression:
-
-1. Add deterministic multi-seed validation and export/import integrity tests.
+The original implementation roadmap is complete. Worldgen 1.0 is gated on the local Windows build and the validation checks above passing.
 
 ## Current limitations
 
