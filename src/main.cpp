@@ -918,8 +918,7 @@ ClimateField computeClimateField(const world::Heightmap& map, const ClimateSetti
                     0.0f, 0.58f);
                 // Only a small fraction of background moisture condenses per sample;
                 // stronger terrain uplift adds the dominant directional rainout.
-                // Weak surface
-                // recharge represents evaporation during the land crossing.
+                // Weak surface recharge represents evaporation during the land crossing.
                 humidity = std::clamp(
                     humidity * (1.0f - condensation * kMoistureRainout) +
                         kEvaporationRecharge,
