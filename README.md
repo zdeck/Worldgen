@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.1.0 — output-preserving performance update
+## Current version: 1.2.0 — diagnostic and export caching update
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -17,6 +17,11 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 
 - Adds seed-specific, seamless multi-scale shoreline variation. Broad coastal lobes form bays and headlands, with finer coves and points layered on top; each island receives an independent coastline pattern.
 - Adds a generation control for 0–8 satellite islands, independent of the main island.
+
+## 1.2.0 performance notes
+
+- The 4x biome diagnostic now samples each diagnostic-grid position once and reuses it for neighbouring transition blends. The previous implementation remains as a reference path in the local validation suite, which compares biome texture bytes at all three supported world scales.
+- Export reuses the latest hydrology, climate and bathymetry fields produced during map refresh. Climate recalculation refreshes the cached climate field, and a changed seed refreshes bathymetry before export. Exported layer values and the v1 JSON schema are unchanged.
 
 ## Geography export format v1
 
@@ -121,7 +126,7 @@ cmake --build --preset windows-debug --config Debug --target worldgen
 
 Worldgen is separate from Caravel and from Crease's water-rendering work. Generated geography is intended to become independent data layers (elevation, bathymetry, land/water mask, drainage, climate and biome data) with a game-neutral export format.
 
-The original implementation roadmap is complete. Worldgen 1.0 passed the local Windows build, multi-seed determinism suite, and geography export integrity checks. Version 1.1.0 reduces repeated diagnostic texture work and moves invariant basin setup out of the per-sample generation loop; generated terrain formulas and exported geography semantics are intended to remain unchanged.
+The original implementation roadmap is complete. Worldgen 1.0 passed the local Windows build, multi-seed determinism suite, and geography export integrity checks. Version 1.1.0 reduced repeated diagnostic texture work and moved invariant basin setup out of the per-sample generation loop. Version 1.2.0 caches biome diagnostic samples and reuses derived geography fields during export; generated terrain formulas and exported geography semantics remain unchanged.
 
 ## Current limitations
 
