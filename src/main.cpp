@@ -1906,7 +1906,8 @@ private:
 
             m_validationStatus = std::format(
                 "PASS: {} seed/scale combinations; deterministic terrain, hydrology, climate "
-                "and bathymetry; all layouts distinct and repeatable; river valley shaping valid.",
+                "and bathymetry; all layouts distinct and repeatable; river valley shaping valid; "
+                "layer sizes and value domains valid.",
                 testedMaps);
         } catch (const std::exception& error) {
             m_validationStatus = std::string("FAILED: ") + error.what();
