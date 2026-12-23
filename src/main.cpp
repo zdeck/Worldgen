@@ -906,7 +906,8 @@ protected:
             if (terrain.valid() && terrain.has<TerrainComponent>()) {
                 terrain.get<TerrainComponent>().texture =
                     m_displayMode == 1 ? "worldgen/bathymetry_map" :
-                    m_displayMode == 2 ? "worldgen/hydrology_map" :\n                    m_displayMode == 3 ? "worldgen/watershed_map" : "worldgen/slope_map";
+                    m_displayMode == 2 ? "worldgen/hydrology_map" :
+                    m_displayMode == 3 ? "worldgen/watershed_map" : "worldgen/slope_map";
             }
         }
         if (m_displayMode == 0) {
@@ -1087,11 +1088,13 @@ private:
     IslandSettings m_settings{};
     renderer::TextureHandle m_slopeTexture{};
     renderer::TextureHandle m_bathymetryTexture{};
-    renderer::TextureHandle m_hydrologyTexture{};\n    renderer::TextureHandle m_watershedTexture{};
+    renderer::TextureHandle m_hydrologyTexture{};
+    renderer::TextureHandle m_watershedTexture{};
     std::vector<std::uint8_t> m_slopePixels;
     std::vector<float> m_bathymetry;
     std::vector<float> m_flowAccumulation;
-    std::vector<std::uint8_t> m_hydrologyPixels;\n    std::vector<std::uint8_t> m_watershedPixels;
+    std::vector<std::uint8_t> m_hydrologyPixels;
+    std::vector<std::uint8_t> m_watershedPixels;
     std::vector<std::uint8_t> m_bathymetryPixels;
     int m_displayMode = 0;
     bool m_rWasDown = false;
