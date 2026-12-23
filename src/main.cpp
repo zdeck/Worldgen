@@ -6,6 +6,7 @@
 #include <memory>
 #include <numeric>
 #include <queue>
+#include <string>
 #include <vector>
 
 #include <imgui.h>
