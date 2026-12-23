@@ -2,13 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.15.0 — multi-scale coastal morphology
+## Current version: 0.16.0 — ocean moisture transport and rain-shadow refinement
 
 - Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
-- Adds a prevailing-wind moisture transport diagnostic. Air parcels trace upwind toward each land sample, ocean crossings replenish humidity, rising terrain produces orographic precipitation, and lee-side air loses moisture.
+- Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying.
 - Adds configurable latitude, wind travel direction, and wind strength, with separate temperature and relative-rainfall map views.
 - Climate settings are staged and recalculated explicitly; terrain regeneration and erosion refresh the climate layers automatically.
-- Climate output is an intentionally simplified annual-climate foundation, not a calibrated weather or atmospheric simulation.
+- Climate output is an intentionally simplified annual-climate foundation, not a calibrated weather or atmospheric simulation. The 2 km upwind trace and relative rainfall index are tuning parameters, not physical forecasts.
 
 - Adds a biome diagnostic layer derived from the temperature, relative rainfall, and elevation fields.
 - Classifies tropical rainforest, tropical seasonal, hot desert, temperate forest, temperate grassland, dry shrubland, boreal forest, tundra, and alpine terrain.
@@ -88,7 +88,7 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 
 Remaining progression:
 
-1. Refine hydrology and climate behaviour, including ocean moisture replenishment and river source/mouth consistency.
+1. Refine river source/mouth consistency and calibrate the simplified climate model against generated terrain.
 2. Refine biome transitions and classification boundaries using the existing climate fields.
 3. Establish a documented, game-neutral export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
 4. Add deterministic multi-seed validation and export/import integrity tests.
