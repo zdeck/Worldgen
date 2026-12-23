@@ -95,6 +95,7 @@ std::vector<std::uint8_t> makeBiomeTexture(
     const world::Heightmap& map, const ClimateField& climate) {
     constexpr int scale = 4;
     constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float kTransitionRadius = 1.25f; // source samples (40 m)
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
     const int height = map.cellsZ() * scale + 1;
@@ -118,24 +119,44 @@ std::vector<std::uint8_t> makeBiomeTexture(
         for (int x = 0; x < width; ++x) {
             const float gx = static_cast<float>(x) / scale;
             const float gz = static_cast<float>(z) / scale;
-            const float elevation = map.heightAt(
-                glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
             glm::vec3 color{48.0f, 83.0f, 112.0f};
-            if (elevation > seaLevel) {
-                const float temperature = interpolate(climate.temperatureC, gx, gz);
-                const float rainfall = interpolate(climate.rainfallIndex, gx, gz);
-                color = biomeColor(classifyBiome(temperature, rainfall, elevation));
+            const float centerElevation = map.heightAt(
+                glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+            if (centerElevation > seaLevel) {
+                // Blend nearby classified samples only across land. Uniform
+                // interiors retain their exact biome colour; boundaries soften
+                // over roughly 80 m without smearing ocean colour onto coasts.
+                glm::vec3 blended{0.0f};
+                float totalWeight = 0.0f;
+                for (int oz = -1; oz <= 1; ++oz) {
+                    for (int ox = -1; ox <= 1; ++ox) {
+                        const float sx = gx + static_cast<float>(ox) * kTransitionRadius;
+                        const float sz = gz + static_cast<float>(oz) * kTransitionRadius;
+                        const float sampleElevation = map.heightAt(
+                            glm::vec3{sx * map.cellSize(), 0.0f, sz * map.cellSize()});
+                        if (sampleElevation <= seaLevel) continue;
+
+                        const float temperature = interpolate(climate.temperatureC, sx, sz);
+                        const float rainfall = interpolate(climate.rainfallIndex, sx, sz);
+                        const float weight = (ox == 0 && oz == 0) ? 4.0f :
+                                             (ox == 0 || oz == 0) ? 2.0f : 1.0f;
+                        blended += biomeColor(classifyBiome(
+                            temperature, rainfall, sampleElevation)) * weight;
+                        totalWeight += weight;
+                    }
+                }
+                if (totalWeight > 0.0f) color = blended / totalWeight;
             }
+
             const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
-            pixels[pixel] = static_cast<std::uint8_t>(color.r);
-            pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
-            pixels[pixel + 2] = static_cast<std::uint8_t>(color.b);
+            pixels[pixel] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
+            pixels[pixel + 1] = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 255.0f));
+            pixels[pixel + 2] = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 255.0f));
             pixels[pixel + 3] = 255;
         }
     }
     return pixels;
 }
-
 
 std::uint32_t mixBits(std::uint32_t x) {
     x ^= x >> 16;
@@ -1078,7 +1099,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.18.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.19.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
