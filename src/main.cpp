@@ -1109,7 +1109,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.23.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.0.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1715,7 +1715,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "0.23.0";
+            document["generator_version"] = "1.0.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -1772,7 +1772,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "0.23.0" ||
+                    candidate.at("generator_version") != "1.0.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
