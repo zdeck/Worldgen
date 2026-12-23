@@ -528,14 +528,34 @@ std::vector<float> makeBathymetry(const world::Heightmap& map, std::uint32_t see
         const auto i=idx(x,z);
         if (land(x,z)) continue;
         const float d=std::isfinite(distance[i])?distance[i]:0.0f;
-        float depth;
-        if (d<320.0f) depth=8.0f+52.0f*std::pow(d/320.0f,1.35f);
-        else if (d<1220.0f) depth=60.0f+1740.0f*std::pow((d-320.0f)/900.0f,1.25f);
-        else depth=1800.0f+2700.0f*std::clamp((d-1220.0f)/1100.0f,0.0f,1.0f);
         const float nx=static_cast<float>(x)/static_cast<float>(sx-1);
         const float nz=static_cast<float>(z)/static_cast<float>(sz-1);
-        const float variation=fractalNoise(nx*3.0f+13.0f,nz*3.0f-7.0f,seed^0x51ed270bu);
-        depths[i]=std::clamp(depth*(1.0f+variation*0.035f),0.0f,4500.0f);
+
+        // Warp the shore-distance field with broad and medium-scale geological
+        // variation. Fade the warp in from the coastline to retain a narrow,
+        // consistently navigable nearshore band.
+        const float broad=fractalNoise(nx*4.5f+17.0f,nz*4.5f-9.0f,
+                                       seed^0x68bc21ebu);
+        const float medium=fractalNoise(nx*11.0f-5.0f,nz*11.0f+23.0f,
+                                        seed^0x02e5be93u);
+        const float fade=smooth(std::clamp(d/260.0f,0.0f,1.0f));
+        const float warpedDistance=std::max(0.0f,d+(broad*175.0f+medium*65.0f)*fade);
+
+        float depth;
+        if (warpedDistance<320.0f)
+            depth=8.0f+52.0f*std::pow(warpedDistance/320.0f,1.35f);
+        else if (warpedDistance<1220.0f)
+            depth=60.0f+1740.0f*std::pow((warpedDistance-320.0f)/900.0f,1.25f);
+        else
+            depth=1800.0f+2700.0f*std::clamp((warpedDistance-1220.0f)/1100.0f,0.0f,1.0f);
+
+        // Add a smaller coherent depth variation so neighbouring areas at
+        // comparable shore distances can still form ridges and troughs.
+        const float basin=fractalNoise(nx*6.5f+31.0f,nz*6.5f+4.0f,
+                                       seed^0x967a889bu);
+        const float offshoreFade=0.25f+0.75f*smooth(std::clamp(d/420.0f,0.0f,1.0f));
+        depth+=basin*115.0f*offshoreFade;
+        depths[i]=std::clamp(depth,0.0f,4500.0f);
     }
     return depths;
 }
@@ -584,7 +604,7 @@ std::vector<std::uint8_t> makeBathymetryTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.10.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
