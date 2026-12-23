@@ -314,13 +314,15 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     struct IslandShape { float x, z, radius, phase; std::uint32_t coastSeed; };
     std::vector<IslandShape> islands;
     const float mainRadius = 0.34f * (settings.landmassSize / 0.62f);
-    const float spacing = settings.satelliteSpacingMeters / std::max(settings.worldSizeMeters, 1.0f);
+    // Coordinates span [-1, 1], so convert metres to the full two-unit
+    // normalized width. Island radii use this same normalized coordinate space.
+    const float spacing = 2.0f * settings.satelliteSpacingMeters /
+                         std::max(settings.worldSizeMeters, 1.0f);
     const float chainAngle = random01(0x71c3a5d9u) * 6.2831853f;
-    const float mainMaxCenter = std::max(0.0f, 0.94f - mainRadius * 1.22f);
-    const float mainCenterX = settings.layoutStyle == 1
-        ? -std::copysign(mainMaxCenter, std::cos(chainAngle)) : 0.0f;
-    const float mainCenterZ = settings.layoutStyle == 1
-        ? -std::copysign(mainMaxCenter, std::sin(chainAngle)) : 0.0f;
+    // Keep the mainland away from the map corner. The chain is fitted outward
+    // from the central mainland instead of being compressed against one corner.
+    const float mainCenterX = 0.0f;
+    const float mainCenterZ = 0.0f;
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
                        mixBits(seed ^ 0x3c6ef372u)});
 
@@ -334,23 +336,20 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         chainOffsets.reserve(static_cast<std::size_t>(settings.satelliteCount));
         chainRadii.reserve(static_cast<std::size_t>(settings.satelliteCount));
         const float turnDirection = random01(0x6d2b79f5u) < 0.5f ? -1.0f : 1.0f;
-        const float turnPerLink = turnDirection * 0.34f; // about 19.5 degrees per link
+        const float turnPerLink = turnDirection * 0.22f;
         glm::vec2 position{0.0f};
         float heading = chainAngle;
-        float previousBaseRadius = mainRadius;
-        float largestRadius = 0.0f;
+        float previousRadius = mainRadius;
         for (int i = 0; i < settings.satelliteCount; ++i) {
             const std::uint32_t salt = 0x165667b1u * static_cast<std::uint32_t>(i + 1);
             const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
             const float actualRadius = baseRadius * settings.satelliteSize;
-            const float step = std::max(0.0f, previousBaseRadius + baseRadius +
-                                              spacing + 0.035f);
+            const float step = std::max(0.025f, previousRadius + actualRadius + spacing);
             heading += turnPerLink;
             position += glm::vec2{std::cos(heading), std::sin(heading)} * step;
             chainOffsets.push_back(position);
             chainRadii.push_back(actualRadius);
-            largestRadius = std::max(largestRadius, actualRadius);
-            previousBaseRadius = baseRadius;
+            previousRadius = actualRadius;
         }
 
         // Fit the complete curved path to the map as a single shape. This
@@ -377,7 +376,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const float baseRadius = 0.11f + random01(salt + 103u) * 0.06f;
         float radius = baseRadius * settings.satelliteSize;
         const float spacingJitter = (random01(salt + 102u) - 0.5f) * 0.035f;
-        const float baseDistance = mainRadius + baseRadius + spacing + spacingJitter;
+        const float baseDistance = mainRadius + radius + spacing + spacingJitter;
         float px = std::cos(angle) * baseDistance;
         float pz = std::sin(angle) * baseDistance;
         switch (settings.layoutStyle) {
@@ -395,7 +394,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float localDistance = 0.11f + baseRadius * 0.75f +
                                         std::max(0.0f, spacing) * 0.15f;
             const float clusterDistance = std::max(
-                0.0f, mainRadius + baseRadius + spacing - localDistance * 0.65f);
+                0.0f, mainRadius + radius + spacing - localDistance * 0.65f);
             px = std::cos(clusterAngle) * clusterDistance + std::cos(localAngle) * localDistance;
             pz = std::sin(clusterAngle) * clusterDistance + std::sin(localAngle) * localDistance;
             break;
@@ -1571,7 +1570,7 @@ protected:
         ImGui::Text("SATELLITE SPACING");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##satellite_spacing", &m_settings.satelliteSpacingMeters,
-                           -400.0f, 800.0f, "%.0f m");
+                           -1000.0f, 800.0f, "%.0f m");
         ImGui::TextDisabled("Coast-to-coast gap in every layout; negative values allow merging");
 
         ImGui::Text("MOUNTAIN STRENGTH");
