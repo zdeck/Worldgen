@@ -73,6 +73,67 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
     std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
+    // Build a seed-specific geological structure from independent features.
+    // The island no longer inherits one fixed central ridge with parallel copies.
+    const auto random01 = [seed](std::uint32_t salt) {
+        return static_cast<float>(mixBits(seed ^ salt) & 0x00ffffffu) / 16777215.0f;
+    };
+    struct RangeFeature {
+        float angle, centerX, centerZ, length, width, strength, curve, phase;
+    };
+    struct MassifFeature {
+        float centerX, centerZ, radiusX, radiusZ, angle, strength;
+    };
+    struct ConeFeature {
+        float centerX, centerZ, radius, strength;
+    };
+
+    const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
+    const int rangeCount = 1 + static_cast<int>(geology % 4u);
+    const int massifCount = 1 + static_cast<int>((geology >> 5) % 3u);
+    const int coneCount = static_cast<int>((geology >> 11) % 3u);
+    std::vector<RangeFeature> ranges;
+    std::vector<MassifFeature> massifs;
+    std::vector<ConeFeature> cones;
+    ranges.reserve(static_cast<std::size_t>(rangeCount));
+    massifs.reserve(static_cast<std::size_t>(massifCount));
+    cones.reserve(static_cast<std::size_t>(coneCount));
+
+    for (int i = 0; i < rangeCount; ++i) {
+        const std::uint32_t salt = 0x9e3779b9u * static_cast<std::uint32_t>(i + 1);
+        ranges.push_back({
+            random01(salt + 1u) * 3.14159265f,
+            (random01(salt + 2u) - 0.5f) * 0.34f,
+            (random01(salt + 3u) - 0.5f) * 0.34f,
+            0.34f + random01(salt + 4u) * 0.38f,
+            0.045f + random01(salt + 5u) * 0.075f,
+            0.42f + random01(salt + 6u) * 0.48f,
+            0.025f + random01(salt + 7u) * 0.075f,
+            random01(salt + 8u) * 6.2831853f
+        });
+    }
+    for (int i = 0; i < massifCount; ++i) {
+        const std::uint32_t salt = 0x85ebca6bu * static_cast<std::uint32_t>(i + 1);
+        massifs.push_back({
+            (random01(salt + 21u) - 0.5f) * 0.68f,
+            (random01(salt + 22u) - 0.5f) * 0.68f,
+            0.12f + random01(salt + 23u) * 0.19f,
+            0.10f + random01(salt + 24u) * 0.18f,
+            random01(salt + 25u) * 6.2831853f,
+            0.22f + random01(salt + 26u) * 0.48f
+        });
+    }
+    for (int i = 0; i < coneCount; ++i) {
+        const std::uint32_t salt = 0xc2b2ae35u * static_cast<std::uint32_t>(i + 1);
+        cones.push_back({
+            (random01(salt + 41u) - 0.5f) * 0.78f,
+            (random01(salt + 42u) - 0.5f) * 0.78f,
+            0.055f + random01(salt + 43u) * 0.075f,
+            0.55f + random01(salt + 44u) * 0.75f
+        });
+    }
+
+
     for (int z = 0; z < kSamples; ++z) {
         for (int x = 0; x < kSamples; ++x) {
             const float nx = (static_cast<float>(x) - center) / center;
@@ -92,66 +153,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float mask = smooth(edge);
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
-
-            // Build a seed-specific geological structure from independent features.
-            // The island no longer inherits one fixed central ridge with parallel copies.
-            const auto random01 = [seed](std::uint32_t salt) {
-                return static_cast<float>(mixBits(seed ^ salt) & 0x00ffffffu) / 16777215.0f;
-            };
-            struct RangeFeature {
-                float angle, centerX, centerZ, length, width, strength, curve, phase;
-            };
-            struct MassifFeature {
-                float centerX, centerZ, radiusX, radiusZ, angle, strength;
-            };
-            struct ConeFeature {
-                float centerX, centerZ, radius, strength;
-            };
-
-            const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
-            const int rangeCount = 1 + static_cast<int>(geology % 4u);
-            const int massifCount = 1 + static_cast<int>((geology >> 5) % 3u);
-            const int coneCount = static_cast<int>((geology >> 11) % 3u);
-            std::vector<RangeFeature> ranges;
-            std::vector<MassifFeature> massifs;
-            std::vector<ConeFeature> cones;
-            ranges.reserve(static_cast<std::size_t>(rangeCount));
-            massifs.reserve(static_cast<std::size_t>(massifCount));
-            cones.reserve(static_cast<std::size_t>(coneCount));
-
-            for (int i = 0; i < rangeCount; ++i) {
-                const std::uint32_t salt = 0x9e3779b9u * static_cast<std::uint32_t>(i + 1);
-                ranges.push_back({
-                    random01(salt + 1u) * 3.14159265f,
-                    (random01(salt + 2u) - 0.5f) * 0.34f,
-                    (random01(salt + 3u) - 0.5f) * 0.34f,
-                    0.34f + random01(salt + 4u) * 0.38f,
-                    0.045f + random01(salt + 5u) * 0.075f,
-                    0.42f + random01(salt + 6u) * 0.48f,
-                    0.025f + random01(salt + 7u) * 0.075f,
-                    random01(salt + 8u) * 6.2831853f
-                });
-            }
-            for (int i = 0; i < massifCount; ++i) {
-                const std::uint32_t salt = 0x85ebca6bu * static_cast<std::uint32_t>(i + 1);
-                massifs.push_back({
-                    (random01(salt + 21u) - 0.5f) * 0.68f,
-                    (random01(salt + 22u) - 0.5f) * 0.68f,
-                    0.12f + random01(salt + 23u) * 0.19f,
-                    0.10f + random01(salt + 24u) * 0.18f,
-                    random01(salt + 25u) * 6.2831853f,
-                    0.22f + random01(salt + 26u) * 0.48f
-                });
-            }
-            for (int i = 0; i < coneCount; ++i) {
-                const std::uint32_t salt = 0xc2b2ae35u * static_cast<std::uint32_t>(i + 1);
-                cones.push_back({
-                    (random01(salt + 41u) - 0.5f) * 0.78f,
-                    (random01(salt + 42u) - 0.5f) * 0.78f,
-                    0.055f + random01(salt + 43u) * 0.075f,
-                    0.55f + random01(salt + 44u) * 0.75f
-                });
-            }
 
             float rangeField = 0.0f;
             for (const auto& range : ranges) {
