@@ -385,11 +385,11 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 float dx = islands[i].x - islands[j].x;
                 float dz = islands[i].z - islands[j].z;
                 float distance = std::sqrt(dx * dx + dz * dz);
-                // Balanced layout intentionally permits satellites to overlap
-                // the main island at tight/negative spacing. Separation is only
-                // enforced between satellites, never between a satellite and
-                // the anchored main landmass.
-                if (settings.layoutStyle == 0 && j == 0) continue;
+                // Layout placement controls the main-island coast gap directly.
+                // Do not push satellites away from the main island: that would
+                // erase tight-spacing merges in Balanced and distort the first
+                // link in a deliberately trailing Chain.
+                if (j == 0) continue;
                 const float required = std::max(
                     0.0f, 1.18f * (islands[i].radius + islands[j].radius) + spacing);
                 if (distance >= required) continue;
