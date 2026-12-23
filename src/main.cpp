@@ -301,8 +301,6 @@ protected:
 
     void onUpdate(double frameDt) override {
         const auto& in = input();
-        if (in.wasKeyPressed(Key::R)) regenerate();
-
         if (!ImGui::GetIO().WantCaptureMouse && in.scrollDelta() != 0.0f) {
             m_camera.projection.orthoHeight = std::clamp(
                 m_camera.projection.orthoHeight * std::pow(0.88f, in.scrollDelta()), 18.0f, 260.0f);
@@ -334,7 +332,7 @@ protected:
 
     void onImGui() override {
         ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(352.0f, 548.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(352.0f, 720.0f), ImGuiCond_Always);
         ImGui::Begin("WORLDGEN", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
 
@@ -377,8 +375,9 @@ protected:
         ImGui::TextDisabled("Controls smaller terrain variation");
 
         ImGui::Spacing();
-        if (ImGui::Button("Generate new island", ImVec2(-1.0f, 38.0f))) regenerate(false);
-        ImGui::TextDisabled("R  /  Generate a new island");
+        ImGui::TextDisabled("Settings are staged until you generate.");
+        if (ImGui::Button("Apply settings / Generate island", ImVec2(-1.0f, 42.0f)))
+            regenerate(false);
 
         ImGui::Spacing();
         ImGui::Separator();
