@@ -2,7 +2,7 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 0.21.2 — seed handling and inland moisture refinement
+## Current version: 0.22.0 — game-neutral geography export
 
  - River network diagnostics and watershed delineation share a D8 discharge backbone for channel thresholds, Strahler ordering and ocean-connected basin outlets. MFD accumulation remains dedicated to terrain erosion.\n- Adds a latitude- and elevation-based mean-temperature estimate, using a 6.5 °C/km environmental lapse rate.
 - Refines prevailing-wind moisture transport: air parcels trace upwind, off-map approaches and ocean crossings replenish humidity, orographic uplift removes moisture through precipitation, and a small land-surface recharge prevents permanent inland drying. Background precipitation is now retained more evenly across flat terrain, while stronger orographic uplift remains the main directional rainout driver. The rainfall diagnostic evaluates local windward lift over a 256 m fetch so precipitation is not restricted to a narrow one-cell coastal fringe.
@@ -17,6 +17,28 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 
 - Adds seed-specific, seamless multi-scale shoreline variation. Broad coastal lobes form bays and headlands, with finer coves and points layered on top; each island receives an independent coastline pattern.
 - Adds a generation control for 0–8 satellite islands, independent of the main island.
+
+## Geography export format v1
+
+Use **Export geography JSON** in the Geography Export panel to write the currently generated terrain to `exports/worldgen_<seed>.json`, relative to the application's working directory. An existing file with the same seed is replaced.
+
+The document identifies itself with `format: "worldgen-geography"` and `format_version: 1`. The format version is independent of the Worldgen application version. The export records the generator version, seed, grid dimensions, sample spacing, sea level, generation settings, climate settings and erosion pass counts.
+
+All nine data layers use the native heightmap grid (129 × 129 samples), flattened in row-major order: each z row contains x samples in increasing order. Every layer therefore contains `width_samples * height_samples` values:
+
+| Layer | Meaning |
+|---|---|
+| `elevation_m` | Terrain elevation in metres |
+| `bathymetry_depth_m` | Ocean depth in metres; zero on land |
+| `land_mask` | 1 for land, 0 for ocean |
+| `stream_accumulation_d8` | D8 upstream contributing-cell accumulation |
+| `stream_order_strahler` | Strahler river order; zero outside mapped streams |
+| `watershed_id` | Basin identifier; zero where no significant basin is assigned |
+| `temperature_c` | Estimated mean temperature in degrees Celsius |
+| `rainfall_index` | Relative rainfall index from 0 to 100, not millimetres |
+| `biome_id` | Categorical biome identifier listed in `biome_ids`; 255 denotes ocean |
+
+Biome IDs are stable within format version 1: tropical rainforest 0, tropical seasonal 1, hot desert 2, temperate forest 3, temperate grassland 4, dry shrubland 5, boreal forest 6, tundra 7, alpine 8 and ocean 255. The export contains data only: it does not prescribe game objects, vegetation, resource placement, navigability or rendering.
 
 ## Earlier geography foundations
 
@@ -93,12 +115,11 @@ Worldgen is separate from Caravel and from Crease's water-rendering work. Genera
 
 Remaining progression:
 
-1. Define and document a game-neutral geography export format for elevation, bathymetry, land/water, hydrology, climate and biome layers.
-2. Add deterministic multi-seed validation and export/import integrity tests.
+1. Add deterministic multi-seed validation and export/import integrity tests.
 
 ## Current limitations
 
-- Bathymetry and flow accumulation are separate diagnostic data layers; neither is yet part of a stable exported format. Bathymetry remains a first-pass depth field, not a physically simulated seafloor.
+- Bathymetry remains a first-pass depth field, not a physically simulated seafloor. The v1 export records native-resolution data layers; diagnostic display textures are not exported.
 - Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; coastal shape now has multi-scale variation, but shoreline resolution remains limited by the 32 m source heightmap spacing.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Build and runtime verification must be completed on a Windows machine with the local Crease checkout.
