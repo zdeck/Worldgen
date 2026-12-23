@@ -388,10 +388,11 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const int cluster = i % 3;
             const float clusterAngle = chainAngle + static_cast<float>(cluster) * 2.0943951f +
                 (random01(salt + 106u) - 0.5f) * 0.30f;
-            const float clusterDistance = mainRadius + radius + spacing;
             const float localAngle = random01(salt + 108u) * 6.2831853f;
             const float localDistance = 0.11f + radius * 0.75f +
                                         std::max(0.0f, spacing) * 0.15f;
+            const float clusterDistance = std::max(
+                0.0f, mainRadius + radius + spacing - localDistance * 0.65f);
             px = std::cos(clusterAngle) * clusterDistance + std::cos(localAngle) * localDistance;
             pz = std::sin(clusterAngle) * clusterDistance + std::sin(localAngle) * localDistance;
             break;
