@@ -21,6 +21,8 @@ using namespace crease;
 using namespace crease::scene;
 
 constexpr int kSamples = 129;
+constexpr float kWorldMetersPerSample = 32.0f;
+constexpr float kElevationScale = kWorldMetersPerSample;
 
 struct IslandSettings {
     float landmassSize = 0.78f;
@@ -70,7 +72,7 @@ float fractalNoise(float x, float z, std::uint32_t seed) {
 }
 
 world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) {
-    world::Heightmap map(kSamples, kSamples, 1.0f);
+    world::Heightmap map(kSamples, kSamples, kWorldMetersPerSample);
     const float center = static_cast<float>(kSamples - 1) * 0.5f;
     std::vector<float> heights(static_cast<std::size_t>(kSamples * kSamples), 0.0f);
 
@@ -228,7 +230,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                                        basinField + detail * (0.55f * settings.surfaceRoughness));
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
             const float elevation = mask * std::max(0.0f, lowland +
-                geologicalRelief * settings.mountainStrength);
+                geologicalRelief * settings.mountainStrength) * kElevationScale;
             map.setSample(x, z, elevation);
             heights[static_cast<std::size_t>(z * kSamples + x)] = elevation;
         }
@@ -255,13 +257,13 @@ void writeHeights(world::Heightmap& map, const std::vector<float>& heights) {
 void applyThermalErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
     auto relaxed = heights;
-    constexpr float kTalus = 0.85f;
+    constexpr float kTalus = 0.85f * kElevationScale;
     constexpr float kTransfer = 0.16f;
     for (int z = 1; z < kSamples - 1; ++z) {
         for (int x = 1; x < kSamples - 1; ++x) {
             const auto index = static_cast<std::size_t>(z * kSamples + x);
             const float current = heights[index];
-            if (current <= 0.35f) continue;
+            if (current <= 0.35f * kElevationScale) continue;
             int lowestX = x, lowestZ = z;
             float lowest = current;
             for (int oz = -1; oz <= 1; ++oz) {
@@ -287,7 +289,7 @@ void applyThermalErosion(world::Heightmap& map) {
 void applyDrainageErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
     const std::size_t count = heights.size();
-    constexpr float kSeaLevel = 0.35f;
+    constexpr float kSeaLevel = 0.35f * kElevationScale;
     constexpr float kFlatEpsilon = 0.0001f;
     constexpr float kFlowExponent = 2.0f;
     constexpr float kChannelThreshold = 18.0f;
@@ -407,7 +409,7 @@ void applyDrainageErosion(world::Heightmap& map) {
         const float discharge = flow[index] / kChannelThreshold;
         const float incision = std::clamp(
             0.035f * std::pow(discharge, 0.35f) * std::pow(localSlope[index], 0.70f),
-            0.0f, 0.12f);
+            0.0f, 0.12f * kElevationScale);
         heights[index] = std::max(kSeaLevel, heights[index] - incision);
     }
     writeHeights(map, heights);
@@ -439,18 +441,18 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
             else color = rock;
 
             const float elevation = map.sample(x, z);
-            if (elevation < 1.0f && slopeDegrees < 18.0f) {
-                const float shoreBlend = std::clamp((1.0f - elevation) / 1.0f, 0.0f, 0.65f);
+            if (elevation < 1.0f * kElevationScale && slopeDegrees < 18.0f) {
+                const float shoreBlend = std::clamp((1.0f * kElevationScale - elevation) / (1.0f * kElevationScale), 0.0f, 0.65f);
                 color = glm::mix(color, shore, shoreBlend);
-            } else if (elevation > 13.0f) {
-                const float alpineBlend = std::clamp((elevation - 13.0f) / 9.0f, 0.0f, 0.58f);
+            } else if (elevation > 13.0f * kElevationScale) {
+                const float alpineBlend = std::clamp((elevation - 13.0f * kElevationScale) / (9.0f * kElevationScale), 0.0f, 0.58f);
                 color = glm::mix(color, highRock, alpineBlend);
             }
 
             // Very subtle height bands make broad terraces and ridge elevation
             // changes easier to read without replacing the slope classification.
-            const float contour = std::abs(std::fmod(std::max(elevation, 0.0f), 4.0f) - 2.0f);
-            if (contour < 0.055f) color *= 0.84f;
+            const float contour = std::abs(std::fmod(std::max(elevation, 0.0f), 4.0f * kElevationScale) - 2.0f * kElevationScale);
+            if (contour < 0.055f * kElevationScale) color *= 0.84f;
 
             const auto index = static_cast<std::size_t>((z * width + x) * 4);
             pixels[index + 0] = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 255.0f));
@@ -464,7 +466,7 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 0.8", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 0.9", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -498,9 +500,9 @@ protected:
         environment.add<EnvironmentComponent>();
 
         m_camera.projection.orthographic = true;
-        m_camera.projection.orthoHeight = 105.0f;
+        m_camera.projection.orthoHeight = 2600.0f;
         m_camera.projection.nearPlane = 0.1f;
-        m_camera.projection.farPlane = 500.0f;
+        m_camera.projection.farPlane = 12000.0f;
         setCameraPosition();
     }
 
@@ -508,7 +510,7 @@ protected:
         const auto& in = input();
         if (!ImGui::GetIO().WantCaptureMouse && in.scrollDelta() != 0.0f) {
             m_camera.projection.orthoHeight = std::clamp(
-                m_camera.projection.orthoHeight * std::pow(0.88f, in.scrollDelta()), 18.0f, 260.0f);
+                m_camera.projection.orthoHeight * std::pow(0.88f, in.scrollDelta()), 40.0f, 5200.0f);
         }
 
         if (in.isMouseDown(MouseButton::Right)) {
@@ -531,10 +533,17 @@ protected:
         if (rDown && !m_rWasDown) regenerate(true);
         m_rWasDown = rDown;
 
-        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  m_target.x -= speed * dt;
-        if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) m_target.x += speed * dt;
-        if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    m_target.z -= speed * dt;
-        if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  m_target.z += speed * dt;
+        // Keyboard navigation follows the camera's ground-plane orientation,
+        // matching the rotated view instead of remaining locked to world axes.
+        const glm::vec3 right(std::cos(m_cameraYaw), 0.0f, -std::sin(m_cameraYaw));
+        const glm::vec3 forward(std::sin(m_cameraYaw), 0.0f, std::cos(m_cameraYaw));
+        glm::vec3 movement(0.0f);
+        if (in.isKeyDown(Key::A) || in.isKeyDown(Key::Left))  movement -= right;
+        if (in.isKeyDown(Key::D) || in.isKeyDown(Key::Right)) movement += right;
+        if (in.isKeyDown(Key::W) || in.isKeyDown(Key::Up))    movement += forward;
+        if (in.isKeyDown(Key::S) || in.isKeyDown(Key::Down))  movement -= forward;
+        if (glm::dot(movement, movement) > 0.0f)
+            m_target += glm::normalize(movement) * speed * dt;
         setCameraPosition();
 
         m_assets.update(dt);
@@ -564,7 +573,7 @@ protected:
         ImGui::TextColored(ImVec4(0.96f, 0.80f, 0.42f, 1.0f), "%u", m_seed);
         ImGui::Text("Map size");
         ImGui::SameLine(92.0f);
-        ImGui::Text("%.0f x %.0f m", (kSamples - 1) * 1.0f, (kSamples - 1) * 1.0f);
+        ImGui::Text("%.0f x %.0f m", (kSamples - 1) * kWorldMetersPerSample, (kSamples - 1) * kWorldMetersPerSample);
         ImGui::Text("Heightmap");
         ImGui::SameLine(92.0f);
         ImGui::Text("%d x %d samples", kSamples, kSamples);
@@ -622,7 +631,7 @@ protected:
         ImGui::Text("VIEW");
         ImGui::Text("Orthographic zoom");
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::SliderFloat("##zoom", &m_camera.projection.orthoHeight, 18.0f, 260.0f, "%.1f m");
+        ImGui::SliderFloat("##zoom", &m_camera.projection.orthoHeight, 40.0f, 5200.0f, "%.0f m");
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -712,7 +721,7 @@ private:
     }
 
     void setCameraPosition() {
-        const float distance = 117.0f;
+        const float distance = 3000.0f;
         const float horizontal = std::cos(m_cameraPitch) * distance;
         const glm::vec3 offset(std::sin(m_cameraYaw) * horizontal,
                                std::sin(m_cameraPitch) * distance,
