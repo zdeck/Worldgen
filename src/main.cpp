@@ -1463,7 +1463,7 @@ private:
         m_bathymetry = makeBathymetry(terrainData.heightmap, m_seed);
         m_slopePixels = makeSlopeTexture(terrainData.heightmap);
         const auto flowField = computeFlowField(terrainData.heightmap);
-        m_flowAccumulation = flowField.accumulation;
+        m_flowAccumulation = flowField.streamAccumulation;
         m_hydrologyPixels = makeHydrologyTexture(terrainData.heightmap, m_flowAccumulation);
         m_watershedPixels = makeWatershedTexture(terrainData.heightmap, flowField);
         m_bathymetryPixels = makeBathymetryTexture(terrainData.heightmap, m_bathymetry);
