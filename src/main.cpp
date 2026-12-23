@@ -31,6 +31,17 @@ struct IslandSettings {
     float surfaceRoughness = 1.0f;
 };
 
+struct ClimateSettings {
+    float latitudeDegrees = 22.0f;
+    float windDirectionDegrees = 45.0f;
+    float windStrength = 1.0f;
+};
+
+struct ClimateField {
+    std::vector<float> temperatureC;
+    std::vector<float> rainfallIndex;
+};
+
 std::uint32_t mixBits(std::uint32_t x) {
     x ^= x >> 16;
     x *= 0x7feb352du;
@@ -711,6 +722,182 @@ std::vector<std::uint8_t> makeBathymetryTexture(
         pixels[i+1]=static_cast<std::uint8_t>(color.g);
         pixels[i+2]=static_cast<std::uint8_t>(color.b);
         pixels[i+3]=255;
+    }
+    return pixels;
+}
+
+
+ClimateField computeClimateField(const world::Heightmap& map, const ClimateSettings& settings) {
+    const int width = map.cellsX() + 1;
+    const int height = map.cellsZ() + 1;
+    const std::size_t count = static_cast<std::size_t>(width * height);
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    constexpr float kMetersPerDegreeLatitude = 111320.0f;
+    constexpr int kWindTraceSamples = 64;
+
+    ClimateField field;
+    field.temperatureC.resize(count, 0.0f);
+    field.rainfallIndex.resize(count, 0.0f);
+
+    const float windRadians = settings.windDirectionDegrees * 0.01745329252f;
+    const float windX = std::sin(windRadians);
+    const float windZ = std::cos(windRadians);
+    const float cellSize = map.cellSize();
+    const float latitudeSpan = static_cast<float>(map.cellsZ()) * cellSize /
+                               kMetersPerDegreeLatitude;
+
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            const auto index = static_cast<std::size_t>(z * width + x);
+            const float elevation = map.sample(x, z);
+            const float latitude = settings.latitudeDegrees +
+                (static_cast<float>(z) / static_cast<float>(height - 1) - 0.5f) * latitudeSpan;
+            field.temperatureC[index] =
+                27.0f - 0.42f * std::abs(latitude) -
+                6.5f * std::max(elevation, 0.0f) / 1000.0f;
+
+            if (elevation <= seaLevel) continue;
+
+            // Trace an air parcel from upwind toward this sample. Ocean resets
+            // humidity; rising terrain condenses moisture and leaves a drier lee.
+            float humidity = 0.30f;
+            float previousElevation = 0.0f;
+            bool hasPrevious = false;
+            for (int step = kWindTraceSamples; step >= 1; --step) {
+                const float sampleX = std::clamp(
+                    static_cast<float>(x) - windX * static_cast<float>(step),
+                    0.0f, static_cast<float>(width - 1));
+                const float sampleZ = std::clamp(
+                    static_cast<float>(z) - windZ * static_cast<float>(step),
+                    0.0f, static_cast<float>(height - 1));
+                const float sampleElevation = map.heightAt(
+                    glm::vec3{sampleX * cellSize, 0.0f, sampleZ * cellSize});
+
+                if (sampleElevation <= seaLevel) {
+                    humidity = 1.0f;
+                    previousElevation = seaLevel;
+                    hasPrevious = true;
+                    continue;
+                }
+
+                if (!hasPrevious) {
+                    previousElevation = sampleElevation;
+                    hasPrevious = true;
+                    continue;
+                }
+
+                const float uplift = std::max(0.0f, sampleElevation - previousElevation) /
+                                     cellSize;
+                const float condensation = std::clamp(
+                    0.018f + uplift * settings.windStrength * 0.85f, 0.0f, 0.58f);
+                humidity *= 1.0f - condensation * 0.55f;
+                previousElevation = sampleElevation;
+            }
+
+            const float localUplift = std::max(0.0f, elevation - previousElevation) / cellSize;
+            const float localCondensation = std::clamp(
+                0.018f + localUplift * settings.windStrength * 0.85f, 0.0f, 0.58f);
+            field.rainfallIndex[index] = std::clamp(
+                humidity * localCondensation * 200.0f, 0.0f, 100.0f);
+        }
+    }
+    return field;
+}
+
+std::vector<std::uint8_t> makeTemperatureTexture(
+    const world::Heightmap& map, const ClimateField& climate) {
+    constexpr int scale = 4;
+    const int gridWidth = map.cellsX() + 1;
+    const int width = map.cellsX() * scale + 1;
+    const int height = map.cellsZ() * scale + 1;
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
+    const auto temperatureAt = [&](float gx, float gz) {
+        const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
+        const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
+        const int x0 = static_cast<int>(x), z0 = static_cast<int>(z);
+        const int x1 = std::min(x0 + 1, gridWidth - 1);
+        const int z1 = std::min(z0 + 1, gridWidth - 1);
+        const float tx = x - static_cast<float>(x0), tz = z - static_cast<float>(z0);
+        const auto at = [&](int ix, int iz) {
+            return climate.temperatureC[static_cast<std::size_t>(iz * gridWidth + ix)];
+        };
+        return std::lerp(std::lerp(at(x0, z0), at(x1, z0), tx),
+                         std::lerp(at(x0, z1), at(x1, z1), tx), tz);
+    };
+    const auto colorAt = [](float temperature) {
+        constexpr glm::vec3 cold{43.0f, 75.0f, 126.0f};
+        constexpr glm::vec3 cool{91.0f, 139.0f, 164.0f};
+        constexpr glm::vec3 mild{145.0f, 169.0f, 123.0f};
+        constexpr glm::vec3 warm{211.0f, 177.0f, 103.0f};
+        constexpr glm::vec3 hot{178.0f, 91.0f, 59.0f};
+        const float t = std::clamp((temperature + 10.0f) / 40.0f, 0.0f, 1.0f);
+        if (t < 0.25f) return glm::mix(cold, cool, t / 0.25f);
+        if (t < 0.50f) return glm::mix(cool, mild, (t - 0.25f) / 0.25f);
+        if (t < 0.75f) return glm::mix(mild, warm, (t - 0.50f) / 0.25f);
+        return glm::mix(warm, hot, (t - 0.75f) / 0.25f);
+    };
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    for (int z = 0; z < height; ++z) for (int x = 0; x < width; ++x) {
+        const float gx = static_cast<float>(x) / scale;
+        const float gz = static_cast<float>(z) / scale;
+        const float elevation = map.heightAt(glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+        const glm::vec3 color = elevation <= seaLevel
+            ? glm::vec3{48.0f, 83.0f, 112.0f}
+            : colorAt(temperatureAt(gx, gz));
+        const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
+        pixels[pixel] = static_cast<std::uint8_t>(color.r);
+        pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
+        pixels[pixel + 2] = static_cast<std::uint8_t>(color.b);
+        pixels[pixel + 3] = 255;
+    }
+    return pixels;
+}
+
+std::vector<std::uint8_t> makeRainfallTexture(
+    const world::Heightmap& map, const ClimateField& climate) {
+    constexpr int scale = 4;
+    const int gridWidth = map.cellsX() + 1;
+    const int width = map.cellsX() * scale + 1;
+    const int height = map.cellsZ() * scale + 1;
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
+    const auto rainfallAt = [&](float gx, float gz) {
+        const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
+        const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
+        const int x0 = static_cast<int>(x), z0 = static_cast<int>(z);
+        const int x1 = std::min(x0 + 1, gridWidth - 1);
+        const int z1 = std::min(z0 + 1, gridWidth - 1);
+        const float tx = x - static_cast<float>(x0), tz = z - static_cast<float>(z0);
+        const auto at = [&](int ix, int iz) {
+            return climate.rainfallIndex[static_cast<std::size_t>(iz * gridWidth + ix)];
+        };
+        return std::lerp(std::lerp(at(x0, z0), at(x1, z0), tx),
+                         std::lerp(at(x0, z1), at(x1, z1), tx), tz);
+    };
+    const auto colorAt = [](float rainfall) {
+        constexpr glm::vec3 dry{177.0f, 145.0f, 96.0f};
+        constexpr glm::vec3 sparse{164.0f, 157.0f, 105.0f};
+        constexpr glm::vec3 moderate{111.0f, 151.0f, 99.0f};
+        constexpr glm::vec3 wet{55.0f, 126.0f, 103.0f};
+        constexpr glm::vec3 veryWet{34.0f, 83.0f, 91.0f};
+        const float t = std::clamp(rainfall / 100.0f, 0.0f, 1.0f);
+        if (t < 0.25f) return glm::mix(dry, sparse, t / 0.25f);
+        if (t < 0.55f) return glm::mix(sparse, moderate, (t - 0.25f) / 0.30f);
+        if (t < 0.82f) return glm::mix(moderate, wet, (t - 0.55f) / 0.27f);
+        return glm::mix(wet, veryWet, (t - 0.82f) / 0.18f);
+    };
+    constexpr float seaLevel = 0.35f * kElevationScale;
+    for (int z = 0; z < height; ++z) for (int x = 0; x < width; ++x) {
+        const float gx = static_cast<float>(x) / scale;
+        const float gz = static_cast<float>(z) / scale;
+        const float elevation = map.heightAt(glm::vec3{gx * map.cellSize(), 0.0f, gz * map.cellSize()});
+        const glm::vec3 color = elevation <= seaLevel
+            ? glm::vec3{48.0f, 83.0f, 112.0f}
+            : colorAt(rainfallAt(gx, gz));
+        const auto pixel = static_cast<std::size_t>((z * width + x) * 4);
+        pixels[pixel] = static_cast<std::uint8_t>(color.r);
+        pixels[pixel + 1] = static_cast<std::uint8_t>(color.g);
+        pixels[pixel + 2] = static_cast<std::uint8_t>(color.b);
+        pixels[pixel + 3] = 255;
     }
     return pixels;
 }
