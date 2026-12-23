@@ -4,6 +4,7 @@
 #include <format>
 #include <memory>
 #include <numeric>
+#include <queue>
 #include <vector>
 
 #include <imgui.h>
@@ -169,34 +170,135 @@ void applyThermalErosion(world::Heightmap& map) {
     writeHeights(map, relaxed);
 }
 
-// Recompute downhill accumulation and apply one channel-carving pass per click.
+// Condition the surface, route convergent/divergent flow, then apply one
+// discharge- and slope-dependent incision pass per click.
 void applyDrainageErosion(world::Heightmap& map) {
     auto heights = readHeights(map);
-    std::vector<std::size_t> order(heights.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&heights](std::size_t a, std::size_t b) {
-        return heights[a] > heights[b];
-    });
-    std::vector<float> flow(heights.size(), 1.0f);
-    std::vector<std::size_t> downstream(heights.size(), heights.size());
-    for (const std::size_t index : order) {
+    const std::size_t count = heights.size();
+    constexpr float kSeaLevel = 0.35f;
+    constexpr float kFlatEpsilon = 0.0001f;
+    constexpr float kFlowExponent = 2.0f;
+    constexpr float kChannelThreshold = 18.0f;
+
+    // Identify ocean cells connected to the map boundary. Interior basins are
+    // deliberately excluded so Priority-Flood can fill them to their spillway.
+    std::vector<std::uint8_t> ocean(count, 0);
+    std::vector<std::size_t> floodQueue;
+    floodQueue.reserve(count);
+    auto addOcean = [&](int x, int z) {
+        const auto index = static_cast<std::size_t>(z * kSamples + x);
+        if (!ocean[index] && heights[index] <= kSeaLevel) {
+            ocean[index] = 1;
+            floodQueue.push_back(index);
+        }
+    };
+    for (int x = 0; x < kSamples; ++x) {
+        addOcean(x, 0);
+        addOcean(x, kSamples - 1);
+    }
+    for (int z = 0; z < kSamples; ++z) {
+        addOcean(0, z);
+        addOcean(kSamples - 1, z);
+    }
+    for (std::size_t head = 0; head < floodQueue.size(); ++head) {
+        const auto index = floodQueue[head];
         const int x = static_cast<int>(index % kSamples);
         const int z = static_cast<int>(index / kSamples);
-        if (heights[index] <= 0.35f) continue;
-        float lowest = heights[index];
+        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
+            if (ox == 0 && oz == 0) continue;
+            const int nx = x + ox, nz = z + oz;
+            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
+            addOcean(nx, nz);
+        }
+    }
+
+    // Priority-Flood raises enclosed pits only as much as needed to connect
+    // them to an outlet, while preserving the original terrain for incision.
+    auto conditioned = heights;
+    using FloodNode = std::pair<float, std::size_t>;
+    std::priority_queue<FloodNode, std::vector<FloodNode>, std::greater<FloodNode>> open;
+    std::vector<std::uint8_t> visited(count, 0);
+    for (std::size_t index = 0; index < count; ++index) {
+        const int x = static_cast<int>(index % kSamples);
+        const int z = static_cast<int>(index / kSamples);
+        const bool boundary = x == 0 || z == 0 || x == kSamples - 1 || z == kSamples - 1;
+        if (!ocean[index] && !boundary) continue;
+        visited[index] = 1;
+        open.emplace(conditioned[index], index);
+    }
+    while (!open.empty()) {
+        const auto [level, index] = open.top();
+        open.pop();
+        const int x = static_cast<int>(index % kSamples);
+        const int z = static_cast<int>(index / kSamples);
         for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
             if (ox == 0 && oz == 0) continue;
             const int nx = x + ox, nz = z + oz;
             if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
             const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
-            if (heights[neighbor] < lowest) { lowest = heights[neighbor]; downstream[index] = neighbor; }
+            if (visited[neighbor]) continue;
+            visited[neighbor] = 1;
+            if (conditioned[neighbor] <= level)
+                conditioned[neighbor] = level + kFlatEpsilon;
+            open.emplace(conditioned[neighbor], neighbor);
         }
-        if (downstream[index] < heights.size()) flow[downstream[index]] += flow[index];
     }
-    for (std::size_t index = 0; index < heights.size(); ++index) {
-        if (heights[index] <= 0.35f || flow[index] < 18.0f) continue;
-        const float channel = std::clamp((std::log(flow[index]) - std::log(18.0f)) * 0.20f, 0.0f, 0.75f);
-        heights[index] = std::max(0.35f, heights[index] - channel);
+
+    // Process high to low so every cell contributes its runoff before its
+    // receivers are visited. Slope-weighted MFD avoids D8's grid-aligned lines.
+    std::vector<std::size_t> order(count);
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&conditioned](std::size_t a, std::size_t b) {
+        return conditioned[a] > conditioned[b];
+    });
+    std::vector<float> flow(count, 1.0f);
+    std::vector<float> localSlope(count, 0.0f);
+    for (const std::size_t index : order) {
+        if (ocean[index]) continue;
+        const int x = static_cast<int>(index % kSamples);
+        const int z = static_cast<int>(index / kSamples);
+        float totalWeight = 0.0f;
+        float weights[8]{};
+        std::size_t receivers[8]{};
+        int receiverCount = 0;
+        int slot = 0;
+        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
+            if (ox == 0 && oz == 0) continue;
+            const int nx = x + ox, nz = z + oz;
+            if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples) continue;
+            const auto neighbor = static_cast<std::size_t>(nz * kSamples + nx);
+            const float distance = (ox != 0 && oz != 0) ? 1.41421356f : 1.0f;
+            const float slope = (conditioned[index] - conditioned[neighbor]) / distance;
+            if (slope > 0.0f) {
+                const float weight = std::pow(slope, kFlowExponent);
+                weights[slot] = weight;
+                receivers[slot] = neighbor;
+                totalWeight += weight;
+                localSlope[index] = std::max(localSlope[index], slope);
+                ++receiverCount;
+            }
+            ++slot;
+        }
+        if (totalWeight <= 0.0f) continue;
+        slot = 0;
+        for (int oz = -1; oz <= 1; ++oz) for (int ox = -1; ox <= 1; ++ox) {
+            if (ox == 0 && oz == 0) continue;
+            if (weights[slot] > 0.0f)
+                flow[receivers[slot]] += flow[index] * (weights[slot] / totalWeight);
+            ++slot;
+        }
+    }
+
+    // Stream-power-inspired incision: larger catchments and steeper channels
+    // cut more, but each click remains a small, bounded terrain modification.
+    for (std::size_t index = 0; index < count; ++index) {
+        if (ocean[index] || heights[index] <= kSeaLevel || flow[index] < kChannelThreshold)
+            continue;
+        const float discharge = flow[index] / kChannelThreshold;
+        const float incision = std::clamp(
+            0.035f * std::pow(discharge, 0.35f) * std::pow(localSlope[index], 0.70f),
+            0.0f, 0.12f);
+        heights[index] = std::max(kSeaLevel, heights[index] - incision);
     }
     writeHeights(map, heights);
 }
