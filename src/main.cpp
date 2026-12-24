@@ -347,8 +347,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         const glm::vec2 start{sx * safe, sz * safe};
 
         // Choose either opposite side as the destination, rather than forcing
-        // a corner-to-corner diagonal. This gives the spline room to arc.
-        const bool exitX = random01(0x85ebca6bu) < 0.5f;
+        // a corner-to-corner diagonal. This gives the spline room to arc.        const bool exitX = random01(0x85ebca6bu) < 0.5f;
         const glm::vec2 end = exitX
             ? glm::vec2{-sx * safe, (random01(0xc2b2ae35u) * 1.4f - 0.7f) * safe}
             : glm::vec2{(random01(0xc2b2ae35u) * 1.4f - 0.7f) * safe, -sz * safe};
@@ -697,8 +696,7 @@ void writeHeights(world::Heightmap& map, const std::vector<float>& heights) {
 }
 
 // One thermal-relaxation iteration per click. Repeated clicks accumulate.
-void applyThermalErosion(world::Heightmap& map) {
-    auto heights = readHeights(map);
+void applyThermalErosion(world::Heightmap& map) {    auto heights = readHeights(map);
     auto relaxed = heights;
     const float kTalus = 0.85f * map.cellSize();
     constexpr float kTransfer = 0.16f;
@@ -759,11 +757,15 @@ FlowField computeFlowField(const world::Heightmap& map) {
     };
     for (int x=0;x<kSamples;++x) { addOcean(x,0); addOcean(x,kSamples-1); }
     for (int z=0;z<kSamples;++z) { addOcean(0,z); addOcean(kSamples-1,z); }
+    // Ocean connectivity is orthogonal: diagonal corner contact alone is
+    // not a continuous water passage and must not connect an inland sea.
+    constexpr std::array<std::pair<int, int>, 4> oceanNeighbors{{
+        {0, -1}, {0, 1}, {-1, 0}, {1, 0}
+    }};
     for (std::size_t head=0;head<floodQueue.size();++head) {
         const auto index=floodQueue[head];
         const int x=static_cast<int>(index%kSamples), z=static_cast<int>(index/kSamples);
-        for(int oz=-1;oz<=1;++oz) for(int ox=-1;ox<=1;++ox) {
-            if(ox==0&&oz==0) continue;
+        for (const auto [ox, oz] : oceanNeighbors) {
             const int nx=x+ox,nz=z+oz;
             if(nx<0||nz<0||nx>=kSamples||nz>=kSamples) continue;
             addOcean(nx,nz);
@@ -1047,8 +1049,7 @@ std::vector<std::uint8_t> makeHydrologyTexture(
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
             const float gx = static_cast<float>(x) / scale;
-            const float gz = static_cast<float>(z) / scale;
-            const float elevation = map.heightAt(glm::vec3{
+            const float gz = static_cast<float>(z) / scale;            const float elevation = map.heightAt(glm::vec3{
                 gx * map.cellSize(), 0.0f, gz * map.cellSize()});
             const float flow = flowAt(gx, gz);
             if (flow < riverThreshold) continue;
@@ -1397,8 +1398,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
     constexpr int scale = 4;
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
-    const int height = map.cellsZ() * scale + 1;
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
+    const int height = map.cellsZ() * scale + 1;    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 4));
     const auto rainfallAt = [&](float gx, float gz) {
         const float x = std::clamp(gx, 0.0f, static_cast<float>(gridWidth - 1));
         const float z = std::clamp(gz, 0.0f, static_cast<float>(gridWidth - 1));
@@ -1747,8 +1747,7 @@ protected:
         ImGui::Text("TERRAIN DISPLAY");
         const char* displayModes[] = {
             "Terrain slope / elevation", "Ocean bathymetry", "River network / flow accumulation",
-            "Watersheds / stream order", "Temperature", "Windward rainfall", "Biomes"};
-        if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
+            "Watersheds / stream order", "Temperature", "Windward rainfall", "Biomes"};        if (ImGui::Combo("Map display", &m_displayMode, displayModes, IM_ARRAYSIZE(displayModes))) {
             Entity terrain = m_scene.findByName("Generated Island");
             if (terrain.valid() && terrain.has<TerrainComponent>()) {
                 terrain.get<TerrainComponent>().texture =
@@ -2097,8 +2096,7 @@ private:
                     const auto expectedCount = static_cast<std::size_t>(kSamples * kSamples);
                     if (flow.streamAccumulation.size() != expectedCount ||
                         flow.streamOrder.size() != expectedCount ||
-                        flow.watershed.size() != expectedCount ||
-                        climate.temperatureC.size() != expectedCount ||
+                        flow.watershed.size() != expectedCount ||                        climate.temperatureC.size() != expectedCount ||
                         climate.rainfallIndex.size() != expectedCount ||
                         bathymetry.size() != expectedCount)
                         throw std::runtime_error("A generated geography layer has an invalid size.");
