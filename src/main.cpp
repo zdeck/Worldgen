@@ -933,7 +933,7 @@ void applyCoastalErosion(world::Heightmap& map) {
             if(distance>reach||coastalSlope<=0.0f) continue;
             const float exposure=std::clamp(coastalSlope/(0.12f*map.cellSize()),0.0f,1.0f);
             const float proximity=1.0f-distance/(static_cast<float>(reach)+1.0f);
-            const float retreat=map.cellSize()*0.012f*proximity*(0.25f+0.75f*exposure);
+            const float retreat=map.cellSize()*0.035f*proximity*(0.25f+0.75f*exposure);
             result[i]=std::max(seaLevel*map.cellSize()+0.01f,heights[i]-retreat);
         }
     }
@@ -952,7 +952,7 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
         const float normalizedSlope=flow.localSlope[i]/std::max(map.cellSize(),1.0f);
         const float settling=std::clamp((0.075f-normalizedSlope)/0.075f,0.0f,1.0f);
         if(settling<=0.0f) continue;
-        const float amount=map.cellSize()*0.006f*
+        const float amount=map.cellSize()*0.035f*
             std::min(3.0f,1.0f+0.35f*discharge)*settling;
         for(int oz=-2;oz<=2;++oz) for(int ox=-2;ox<=2;++ox) {
             const int nx=x+ox,nz=z+oz;
