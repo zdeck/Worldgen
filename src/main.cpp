@@ -691,8 +691,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float lowland = std::max(0.15f, 1.25f + broad * 1.8f -
                                                        basinField + detail * (0.55f * settings.surfaceRoughness));
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
-            const float elevation = mask * std::max(0.0f, lowland +
-                geologicalRelief * settings.mountainStrength) * map.cellSize();
+            const float terrainHeight = settings.islandType == 1
+                ? std::max(0.0f, 0.42f + broad * 0.10f + detail * 0.05f)
+                : std::max(0.0f, lowland + geologicalRelief * settings.mountainStrength);
+            const float elevation = mask * terrainHeight * map.cellSize();
             map.setSample(x, z, elevation);
         }
     }
@@ -1526,7 +1528,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.5.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.6.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -2298,7 +2300,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.5.0";
+            document["generator_version"] = "1.6.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2356,7 +2358,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.5.0" ||
+                    candidate.at("generator_version") != "1.6.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
