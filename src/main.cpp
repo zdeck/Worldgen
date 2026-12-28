@@ -42,6 +42,7 @@ struct IslandSettings {
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
     int layoutStyle = 0; // 0 balanced, 1 chain, 2 clustered, 3 scattered
+    int islandType = 0; // 0 standard, 1 lagoon atoll
 };
 
 struct ClimateSettings {
@@ -620,8 +621,25 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     0.105f * broadCoast +
                     0.050f * mediumCoast +
                     0.020f * fineCoast);
-                const float edge = std::clamp((coastline - radial) / 0.105f, 0.0f, 1.0f);
-                mask = std::max(mask, smooth(edge));
+                float islandMask = smooth(std::clamp(
+                    (coastline - radial) / 0.105f, 0.0f, 1.0f));
+                if (settings.islandType == 1 && &island == &islands.front()) {
+                    const float innerRadius = island.radius *
+                        (0.49f + 0.035f * std::sin(angle * 3.0f + island.phase) +
+                         0.025f * broadCoast);
+                    const float innerLand = smooth(std::clamp(
+                        (radial - innerRadius) / 0.055f, 0.0f, 1.0f));
+                    const float inletAngle = random01(0x4f1bbcdcu) * 6.2831853f;
+                    const float angleDelta = std::abs(std::remainder(
+                        angle - inletAngle, 6.2831853f));
+                    const float inletWidth = 0.18f + 0.045f *
+                        valueNoise(std::cos(angle) * 4.0f, std::sin(angle) * 4.0f,
+                                   island.coastSeed ^ 0x27d4eb2du);
+                    const float inlet = smooth(std::clamp(
+                        (angleDelta - inletWidth) / 0.055f, 0.0f, 1.0f));
+                    islandMask *= innerLand * inlet;
+                }
+                mask = std::max(mask, islandMask);
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
@@ -884,6 +902,67 @@ FlowField computeFlowField(const world::Heightmap& map) {
     }
     return {std::move(flow),std::move(streamAccumulation),std::move(localSlope),
             std::move(ocean),std::move(streamOrder),std::move(watershed)};
+}
+
+void applyCoastalErosion(world::Heightmap& map) {
+    const auto heights = readHeights(map);
+    const auto flow = computeFlowField(map);
+    auto result = heights;
+    constexpr float seaLevel = 0.35f;
+    constexpr int reach = 3;
+    for (int z = 1; z < kSamples - 1; ++z) {
+        for (int x = 1; x < kSamples - 1; ++x) {
+            const auto i = static_cast<std::size_t>(z * kSamples + x);
+            if (flow.ocean[i] || heights[i] <= seaLevel * map.cellSize()) continue;
+            float distance = 99.0f;
+            float coastalSlope = 0.0f;
+            for (int oz = -reach; oz <= reach; ++oz) for (int ox = -reach; ox <= reach; ++ox) {
+                const int nx=x+ox,nz=z+oz;
+                if(nx<0||nz<0||nx>=kSamples||nz>=kSamples) continue;
+                const auto j=static_cast<std::size_t>(nz*kSamples+nx);
+                if(!flow.ocean[j]) continue;
+                distance=std::min(distance,std::sqrt(static_cast<float>(ox*ox+oz*oz)));
+                if(std::abs(ox)<=1&&std::abs(oz)<=1&& (ox||oz)) {
+                    const float step=(ox&&oz)?1.41421356f:1.0f;
+                    coastalSlope=std::max(coastalSlope,
+                        std::max(0.0f,heights[i]-heights[j])/step);
+                }
+            }
+            if(distance>reach||coastalSlope<=0.0f) continue;
+            const float exposure=std::clamp(coastalSlope/(0.12f*map.cellSize()),0.0f,1.0f);
+            const float proximity=1.0f-distance/(static_cast<float>(reach)+1.0f);
+            const float retreat=map.cellSize()*0.012f*proximity*(0.25f+0.75f*exposure);
+            result[i]=std::max(seaLevel*map.cellSize()+0.01f,heights[i]-retreat);
+        }
+    }
+    writeHeights(map,result);
+}
+
+void applyDrainageSedimentDeposits(world::Heightmap& map) {
+    const auto flow=computeFlowField(map);
+    auto heights=readHeights(map);
+    std::vector<float> deposits(heights.size(),0.0f);
+    constexpr float threshold=24.0f;
+    for(int z=1;z<kSamples-1;++z) for(int x=1;x<kSamples-1;++x) {
+        const auto i=static_cast<std::size_t>(z*kSamples+x);
+        if(flow.ocean[i]||flow.streamAccumulation[i]<threshold) continue;
+        const float discharge=std::log2(std::max(flow.streamAccumulation[i]/threshold,1.0f));
+        const float normalizedSlope=flow.localSlope[i]/std::max(map.cellSize(),1.0f);
+        const float settling=std::clamp((0.075f-normalizedSlope)/0.075f,0.0f,1.0f);
+        if(settling<=0.0f) continue;
+        const float amount=map.cellSize()*0.006f*
+            std::min(3.0f,1.0f+0.35f*discharge)*settling;
+        for(int oz=-2;oz<=2;++oz) for(int ox=-2;ox<=2;++ox) {
+            const int nx=x+ox,nz=z+oz;
+            if(nx<1||nz<1||nx>=kSamples-1||nz>=kSamples-1) continue;
+            const auto j=static_cast<std::size_t>(nz*kSamples+nx);
+            if(flow.ocean[j]||heights[j]<=0.35f*map.cellSize()) continue;
+            const float profile=std::exp(-static_cast<float>(ox*ox+oz*oz)/2.0f);
+            deposits[j]=std::max(deposits[j],amount*profile);
+        }
+    }
+    for(std::size_t i=0;i<heights.size();++i) heights[i]+=deposits[i];
+    writeHeights(map,heights);
 }
 
 void applyDrainageErosion(world::Heightmap& map) {
@@ -1645,6 +1724,13 @@ protected:
         ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.28f, 0.92f, "%.2f");
         ImGui::TextDisabled("Smaller values produce a more compact main island");
 
+        ImGui::Text("ISLAND TYPE");
+        const char* islandTypes[] = {"Standard island", "Lagoon / atoll"};
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::Combo("##island_type", &m_settings.islandType,
+                     islandTypes, IM_ARRAYSIZE(islandTypes));
+        ImGui::TextDisabled("Atolls form a low reef ring around an open lagoon.");
+
         ImGui::Text("ARCHIPELAGO LAYOUT");
         const char* layoutStyles[] = {"Balanced", "Island chain", "Clustered", "Scattered"};
         ImGui::SetNextItemWidth(-1.0f);
@@ -1689,11 +1775,16 @@ protected:
         ImGui::Text("TERRAIN MODIFIERS");
         ImGui::TextDisabled("Each click applies one pass to the current terrain.");
         if (ImGui::Button("Thermal erosion", ImVec2(-1.0f, 36.0f)))
-            applyModifier(true);
+            applyModifier(0);
         if (ImGui::Button("Drainage / river valley carving", ImVec2(-1.0f, 36.0f)))
-            applyModifier(false);
-        ImGui::TextDisabled("River channels terminate at edge-connected ocean; land cuts stay above sea level.");
-        ImGui::Text("Thermal passes: %u  |  Drainage passes: %u", m_thermalPasses, m_drainagePasses);
+            applyModifier(1);
+        if (ImGui::Button("Coastal erosion", ImVec2(-1.0f, 36.0f)))
+            applyModifier(2);
+        if (ImGui::Button("Drainage sediment deposits", ImVec2(-1.0f, 36.0f)))
+            applyModifier(3);
+        ImGui::TextDisabled("Coastal retreat targets exposed shores; sediment settles on low-energy river reaches and mouths.");
+        ImGui::Text("Thermal %u | River %u | Coast %u | Sediment %u",
+                    m_thermalPasses,m_drainagePasses,m_coastalPasses,m_sedimentPasses);
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -1950,12 +2041,14 @@ private:
         return m_scene.findByName("Generated Island");
     }
 
-    void applyModifier(bool thermal) {
+    void applyModifier(int modifier) {
         Entity terrain = m_scene.findByName("Generated Island");
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
-        if (thermal) { applyThermalErosion(heightmap); ++m_thermalPasses; }
-        else { applyDrainageErosion(heightmap); ++m_drainagePasses; }
+        if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
+        else if (modifier == 1) { applyDrainageErosion(heightmap); ++m_drainagePasses; }
+        else if (modifier == 2) { applyCoastalErosion(heightmap); ++m_coastalPasses; }
+        else if (modifier == 3) { applyDrainageSedimentDeposits(heightmap); ++m_sedimentPasses; }
         refreshMapTextures(terrain);
     }
 
@@ -2352,7 +2445,8 @@ private:
                m_settings.satelliteSize != m_generatedSettings.satelliteSize ||
                m_settings.mountainStrength != m_generatedSettings.mountainStrength ||
                m_settings.surfaceRoughness != m_generatedSettings.surfaceRoughness ||
-               m_settings.layoutStyle != m_generatedSettings.layoutStyle;
+               m_settings.layoutStyle != m_generatedSettings.layoutStyle ||
+                m_settings.islandType != m_generatedSettings.islandType;
     }
 
     void regenerate(bool randomizeSeed = true) {
@@ -2372,6 +2466,8 @@ private:
                                       terrainData.heightmap.cellSize());
         m_thermalPasses = 0;
         m_drainagePasses = 0;
+        m_coastalPasses = 0;
+        m_sedimentPasses = 0;
         refreshMapTextures(terrain);
         terrainData.texture = m_displayMode == 1 ? "worldgen/bathymetry_map" :
                               m_displayMode == 2 ? "worldgen/hydrology_map" :
@@ -2421,6 +2517,8 @@ private:
     bool m_rWasDown = false;
     std::uint32_t m_thermalPasses = 0;
     std::uint32_t m_drainagePasses = 0;
+    std::uint32_t m_coastalPasses = 0;
+    std::uint32_t m_sedimentPasses = 0;
 };
 
 } // namespace
