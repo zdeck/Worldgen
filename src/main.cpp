@@ -692,7 +692,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                                        basinField + detail * (0.55f * settings.surfaceRoughness));
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
             const float terrainHeight = settings.islandType == 1
-                ? std::max(0.0f, 0.42f + broad * 0.10f + detail * 0.05f)
+                ? std::max(0.0f, 0.50f + broad * 0.06f + detail * 0.02f)
                 : std::max(0.0f, lowland + geologicalRelief * settings.mountainStrength);
             const float elevation = mask * terrainHeight * map.cellSize();
             map.setSample(x, z, elevation);
