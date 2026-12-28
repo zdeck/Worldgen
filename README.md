@@ -2,13 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.5.0 — archipelago spacing, island sizing and edge-draining rivers
+## Current version: 1.6.0 — lagoon atolls and coastal process modifiers
 
-- Main-island size has a smaller default and lower range; satellite size is independently adjustable.
-- Coast-to-coast spacing is applied directly to island edge gaps in balanced and chain layouts; clustered placement also moves its cluster anchors inward as spacing is reduced. Negative spacing allows coastlines to overlap and merge. The chain layout places the main island near the corner opposite its tail and extends a gently bending chain inward; its spacing is compressed when needed to keep the full chain inside the map rather than folding at the boundary.
-- Drainage routing uses the map boundary as its outlet rather than treating coastal ocean cells as terminal sinks. Channels continue across coastal water to the map edge, and incision may continue through coastal water to the map boundary, extending the coastline where the drainage path cuts into the sea.
-- Validation checks spacing and island-size controls and deterministic drainage; coastal drainage incision is allowed to continue through ocean cells toward the map boundary.
-- The 1.4.0 warning-contrast fix, 1.3.0 resizable panel, staged-setting warning and export overwrite safeguards remain.
+- Adds a distinct Lagoon / atoll island type: a low, irregular reef ring enclosing a central lagoon, with a natural ocean inlet. The island-type choice is independent of the existing archipelago layout controls.
+- Adds repeatable Coastal erosion and Drainage sediment deposits buttons alongside thermal and river-valley erosion. Coastal erosion retreats exposed shore slopes without cutting below sea level; sediment deposition raises low-energy river reaches and banks, with stronger deposits on larger channels.
+- Each terrain modifier is a separate pass on the currently displayed heightmap. Pass counters reset when a new island is generated.
+- The 1.5.0 island sizing, spacing and archipelago layout controls remain available.
 
 ## Previous version: 1.4.0 — archipelago layouts and river valley shaping
 
