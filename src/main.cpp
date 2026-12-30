@@ -668,8 +668,12 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                         const float inletWidth = 0.13f + 0.09f *
                             (static_cast<float>(mixBits(island.coastSeed ^ (entranceSalt + 71u)) &
                                                  0x00ffffffu) / 16777215.0f);
+                        // Taper the sides of each lagoon inlet over a broad
+                        // angular shoulder. A narrow transition makes the cut
+                        // walls nearly vertical, especially on small atolls.
+                        const float entranceBankWidth = 0.16f;
                         const float entranceMask = smooth(std::clamp(
-                            (angleDelta - inletWidth) / 0.055f, 0.0f, 1.0f));
+                            (angleDelta - inletWidth) / entranceBankWidth, 0.0f, 1.0f));
                         inlet = std::min(inlet, entranceMask);
                     }
                     islandMask *= innerLand * inlet;
@@ -1601,7 +1605,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.2", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.3", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -2379,7 +2383,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.7.2";
+            document["generator_version"] = "1.7.3";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2440,7 +2444,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.7.2" ||
+                    candidate.at("generator_version") != "1.7.3" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
