@@ -749,16 +749,19 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 // separate shallow descent toward the lagoon. The plateau is
                 // reached only after both shore ramps have risen, so neither
                 // edge becomes a vertical-looking cut at small or large scale.
-                const float outerBeachWidth = ringWidthMeters * 0.44f;
-                const float lagoonSlopeWidth = ringWidthMeters * 0.36f;
+                const float outerBeachWidth = ringWidthMeters * 0.52f;
+                const float lagoonSlopeWidth = ringWidthMeters * 0.42f;
                 const float outerRise = smooth(std::clamp(
                     outerShoreDistance / outerBeachWidth, 0.0f, 1.0f));
                 const float lagoonRise = smooth(std::clamp(
                     lagoonShoreDistance / lagoonSlopeWidth, 0.0f, 1.0f));
                 const float shoreProfile = std::min(outerRise, lagoonRise);
+                // Keep the plateau only just above the slope-map shoreline
+                // threshold (1 cell). This preserves a thin green interior
+                // without raising the reef into a conspicuous elevated ring.
                 terrainHeight = std::max(0.0f,
-                    0.08f + 1.02f * shoreProfile +
-                    broad * 0.025f + detail * 0.012f);
+                    0.08f + 0.93f * shoreProfile +
+                    broad * 0.008f + detail * 0.004f);
             } else if (dominantIslandType == 1) {
                 terrainHeight = std::max(0.0f,
                     0.72f + broad * 0.16f +
@@ -1598,7 +1601,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.1", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.2", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -2376,7 +2379,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.7.1";
+            document["generator_version"] = "1.7.2";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2437,7 +2440,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.7.1" ||
+                    candidate.at("generator_version") != "1.7.2" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
