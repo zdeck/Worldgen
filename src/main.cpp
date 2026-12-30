@@ -760,8 +760,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 // threshold (1 cell). This preserves a thin green interior
                 // without raising the reef into a conspicuous elevated ring.
                 terrainHeight = std::max(0.0f,
-                    0.08f + 0.93f * shoreProfile +
-                    broad * 0.008f + detail * 0.004f);
+                    0.08f + 0.94f * shoreProfile +
+                    broad * 0.004f + detail * 0.002f);
             } else if (dominantIslandType == 1) {
                 terrainHeight = std::max(0.0f,
                     0.72f + broad * 0.16f +
