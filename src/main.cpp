@@ -2063,21 +2063,23 @@ protected:
         // Project the exact world-space position retained by the probe back
         // into the viewport. The marker follows the sampled point as the
         // camera moves; red indicates the latest click did not intersect.
-        if (m_hasProbeAttempt && display.x > 0.0f && display.y > 0.0f) {
+        if (m_hasProbeAttempt) {
+            const ImVec2 markerDisplay = ImGui::GetIO().DisplaySize;
+            if (markerDisplay.x > 0.0f && markerDisplay.y > 0.0f) {
             const glm::vec3 cameraRight = m_camera.transform.rotation * glm::vec3(1, 0, 0);
             const glm::vec3 cameraUp = m_camera.transform.rotation * glm::vec3(0, 1, 0);
             const glm::vec3 cameraForward = m_camera.transform.rotation * glm::vec3(0, 0, -1);
             const glm::vec3 relative = m_probeMarkerPosition - m_camera.transform.position;
             const float depth = glm::dot(relative, cameraForward);
             if (depth > 0.0f) {
-                const float aspect = display.x / display.y;
+                const float aspect = markerDisplay.x / markerDisplay.y;
                 const float halfHeight = m_camera.projection.orthoHeight * 0.5f;
                 const float halfWidth = halfHeight * aspect;
                 const float ndcX = glm::dot(relative, cameraRight) / halfWidth;
                 const float ndcY = glm::dot(relative, cameraUp) / halfHeight;
                 const ImVec2 marker(
-                    (ndcX + 1.0f) * 0.5f * display.x,
-                    (1.0f - ndcY) * 0.5f * display.y);
+                    (ndcX + 1.0f) * 0.5f * markerDisplay.x,
+                    (1.0f - ndcY) * 0.5f * markerDisplay.y);
                 const ImU32 markerColor = m_probeHit
                     ? IM_COL32(40, 235, 125, 255)
                     : IM_COL32(255, 65, 55, 255);
@@ -2093,6 +2095,7 @@ protected:
                 markerDraw->AddText(ImVec2(labelPosition.x + 1.0f, labelPosition.y + 1.0f),
                                     IM_COL32(15, 15, 15, 230), markerLabel);
                 markerDraw->AddText(labelPosition, markerColor, markerLabel);
+            }
             }
         }
 
