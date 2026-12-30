@@ -2,7 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.7.4 — broader sandy atoll beaches
+## Current version: 1.8.0 — click-to-sample elevation
+
+- Adds a map elevation probe: left-click the terrain to display sampled elevation in metres and its X/Z map coordinates.
+- Leaves terrain generation and the 1.7.4 sandy shoreline classification unchanged.
+
+## Previous version: 1.7.4 — broader sandy atoll beaches
 
 - Extends the sandy shoreline classification across low-gradient coastal slopes, so atoll beaches no longer show a brown earth band before reaching the grass plateau.
 - Lightens the sand palette and increases its blend strength while retaining the existing low atoll elevation profile.
