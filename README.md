@@ -2,7 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.7.3 — softened lagoon entrance channels
+## Current version: 1.7.4 — broader sandy atoll beaches
+
+- Extends the sandy shoreline classification across low-gradient coastal slopes, so atoll beaches no longer show a brown earth band before reaching the grass plateau.
+- Lightens the sand palette and increases its blend strength while retaining the existing low atoll elevation profile.
+
+## Previous version: 1.7.3 — softened lagoon entrance channels
 
 - Widens the angular transition at lagoon entrances so channel banks taper into the reef instead of forming steep cut walls.
 - Retains the existing inlet count and opening widths while spreading the bank slope over a broader distance.
