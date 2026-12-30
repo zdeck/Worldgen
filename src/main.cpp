@@ -1130,10 +1130,13 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     constexpr glm::vec3 rock{126.0f, 132.0f, 137.0f};
     constexpr glm::vec3 deepOcean{48.0f, 83.0f, 112.0f};
     constexpr glm::vec3 shallowOcean{91.0f, 139.0f, 157.0f};
-    constexpr glm::vec3 shore{174.0f, 157.0f, 119.0f};
+    constexpr glm::vec3 shore{190.0f, 178.0f, 143.0f};
     constexpr glm::vec3 highRock{174.0f, 178.0f, 180.0f};
     const float seaLevel = 0.35f * map.cellSize();
-    const float shorelineElevation = 1.0f * map.cellSize();
+    // Keep the sandy coastal band visible across the full low-gradient
+    // beach, including the low atoll plateau. This is a diagnostic material
+    // threshold, not a change to generated terrain elevation.
+    const float shorelineElevation = 1.5f * map.cellSize();
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
@@ -1159,9 +1162,12 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
                 // Use a simple depth tint until a separate bathymetry layer exists.
                 const float depthBlend = std::clamp(elevation / seaLevel, 0.0f, 1.0f);
                 color = glm::mix(deepOcean, shallowOcean, depthBlend);
-            } else if (elevation < shorelineElevation && slopeDegrees < 18.0f) {
+            } else if (elevation < shorelineElevation && slopeDegrees < 32.0f) {
+                // Gentle beach slopes can exceed the ordinary grass threshold
+                // while remaining sand. Blend them toward a warmer, lighter
+                // coastal colour instead of leaving a brown earth strip.
                 const float shoreBlend = std::clamp(
-                    (shorelineElevation - elevation) / (shorelineElevation - seaLevel), 0.0f, 0.82f);
+                    (shorelineElevation - elevation) / (shorelineElevation - seaLevel), 0.0f, 0.95f);
                 color = glm::mix(color, shore, shoreBlend);
             } else if (elevation > 13.0f * map.cellSize()) {
                 const float alpineBlend = std::clamp((elevation - 13.0f * map.cellSize()) / (9.0f * map.cellSize()), 0.0f, 0.58f);
@@ -1605,7 +1611,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.3", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.4", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -2383,7 +2389,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.7.3";
+            document["generator_version"] = "1.7.4";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2444,7 +2450,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.7.3" ||
+                    candidate.at("generator_version") != "1.7.4" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
