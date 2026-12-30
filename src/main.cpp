@@ -605,6 +605,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             int dominantIslandType = 0;
             float dominantRadial = 0.0f;
             float dominantRadius = 1.0f;
+            float dominantCoastline = 1.0f;
+            float dominantInnerRadius = 0.0f;
             for (const auto& island : islands) {
                 const float ix = dx - island.x;
                 const float iz = dz - island.z;
@@ -631,16 +633,28 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     0.020f * fineCoast);
                 float islandMask = smooth(std::clamp(
                     (coastline - radial) / 0.105f, 0.0f, 1.0f));
+                float innerRadius = 0.0f;
                 if (island.type == 2) {
                     const float thicknessWave = valueNoise(
                         coastX * 3.7f + 21.0f, coastZ * 3.7f - 11.0f,
                         island.coastSeed ^ 0x27d4eb2du);
-                    const float innerRadius = island.radius *
+                    innerRadius = island.radius *
                         (0.43f + 0.075f * std::sin(angle * 3.0f + island.phase) +
                          0.055f * broadCoast + 0.035f * mediumCoast +
                          0.025f * thicknessWave);
+
+                    // Keep both shore transitions proportional to the local
+                    // reef width. A fixed normalized fade consumed most of
+                    // narrow atolls and made their beaches read as cliffs.
+                    const float normalizedRingWidth = std::max(0.0f, coastline - innerRadius);
+                    const float outerFadeWidth = std::max(0.008f,
+                        std::min(0.105f, normalizedRingWidth * 0.22f));
+                    const float innerFadeWidth = std::max(0.006f,
+                        std::min(0.055f, normalizedRingWidth * 0.16f));
+                    islandMask = smooth(std::clamp(
+                        (coastline - radial) / outerFadeWidth, 0.0f, 1.0f));
                     const float innerLand = smooth(std::clamp(
-                        (radial - innerRadius) / 0.055f, 0.0f, 1.0f));
+                        (radial - innerRadius) / innerFadeWidth, 0.0f, 1.0f));
                     const int entranceCount = 1 +
                         static_cast<int>(mixBits(island.coastSeed ^ 0x165667b1u) % 3u);
                     float inlet = 1.0f;
@@ -666,6 +680,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     dominantIslandType = island.type;
                     dominantRadial = radial;
                     dominantRadius = island.radius;
+                    dominantCoastline = coastline;
+                    dominantInnerRadius = innerRadius;
                 }
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
@@ -721,14 +737,30 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             float terrainHeight = std::max(
                 0.0f, lowland + geologicalRelief * settings.mountainStrength);
             if (dominantIslandType == 2) {
-                const float inlandDistance =
-                    std::max(0.0f, (dominantRadius - dominantRadial) *
+                const float outerShoreDistance =
+                    std::max(0.0f, (dominantCoastline - dominantRadial) *
                                          0.5f * settings.worldSizeMeters);
-                const float plateauRise =
-                    smooth(std::clamp(inlandDistance / 25.0f, 0.0f, 1.0f));
+                const float lagoonShoreDistance =
+                    std::max(0.0f, (dominantRadial - dominantInnerRadius) *
+                                         0.5f * settings.worldSizeMeters);
+                const float ringWidthMeters =
+                    std::max(1.0f, (dominantCoastline - dominantInnerRadius) *
+                                       0.5f * settings.worldSizeMeters);
+
+                // Build a broad, gently rising beach on the ocean side and a
+                // separate shallow descent toward the lagoon. The plateau is
+                // reached only after both shore ramps have risen, so neither
+                // edge becomes a vertical-looking cut at small or large scale.
+                const float outerBeachWidth = ringWidthMeters * 0.44f;
+                const float lagoonSlopeWidth = ringWidthMeters * 0.36f;
+                const float outerRise = smooth(std::clamp(
+                    outerShoreDistance / outerBeachWidth, 0.0f, 1.0f));
+                const float lagoonRise = smooth(std::clamp(
+                    lagoonShoreDistance / lagoonSlopeWidth, 0.0f, 1.0f));
+                const float shoreProfile = std::min(outerRise, lagoonRise);
                 terrainHeight = std::max(0.0f,
-                    0.62f + 0.48f * plateauRise +
-                    broad * 0.12f + detail * 0.055f);
+                    0.08f + 1.02f * shoreProfile +
+                    broad * 0.025f + detail * 0.012f);
             } else if (dominantIslandType == 1) {
                 terrainHeight = std::max(0.0f,
                     0.72f + broad * 0.16f +
@@ -2346,7 +2378,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.7.0";
+            document["generator_version"] = "1.7.1";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2407,7 +2439,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.7.0" ||
+                    candidate.at("generator_version") != "1.7.1" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
