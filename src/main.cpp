@@ -1741,6 +1741,48 @@ protected:
             m_target -= forward * (delta.y * scale * 1.35f);
         }
 
+        // A left click in the viewport samples the terrain surface. Construct
+        // an orthographic camera ray, then iteratively intersect the heightmap.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+            !ImGui::GetIO().WantCaptureMouse) {
+            const ImVec2 mouse = ImGui::GetMousePos();
+            const ImVec2 display = ImGui::GetIO().DisplaySize;
+            if (display.x > 0.0f && display.y > 0.0f) {
+                const float ndcX = 2.0f * mouse.x / display.x - 1.0f;
+                const float ndcY = 1.0f - 2.0f * mouse.y / display.y;
+                const float aspect = display.x / display.y;
+                const glm::vec3 cameraRight = m_camera.transform.rotation * glm::vec3(1, 0, 0);
+                const glm::vec3 cameraUp = m_camera.transform.rotation * glm::vec3(0, 1, 0);
+                const glm::vec3 cameraForward = m_camera.transform.rotation * glm::vec3(0, 0, -1);
+                const glm::vec3 rayOrigin = m_camera.transform.position +
+                    cameraRight * (ndcX * m_camera.projection.orthoHeight * aspect * 0.5f) +
+                    cameraUp * (ndcY * m_camera.projection.orthoHeight * 0.5f);
+                const glm::vec3 rayDirection = glm::normalize(cameraForward);
+                Entity terrain = terrainEntity();
+                if (terrain.valid() && terrain.has<TerrainComponent>()) {
+                    const auto& heightmap = terrain.get<TerrainComponent>().heightmap;
+                    float rayDistance = rayDirection.y < -0.0001f
+                        ? (0.0f - rayOrigin.y) / rayDirection.y : -1.0f;
+                    for (int iteration = 0; iteration < 8 && rayDistance >= 0.0f; ++iteration) {
+                        const glm::vec3 point = rayOrigin + rayDirection * rayDistance;
+                        if (point.x < 0.0f || point.z < 0.0f ||
+                            point.x > heightmap.cellsX() * heightmap.cellSize() ||
+                            point.z > heightmap.cellsZ() * heightmap.cellSize()) break;
+                        const float surface = heightmap.heightAt(glm::vec3(point.x, 0.0f, point.z));
+                        const float nextDistance = (surface - rayOrigin.y) / rayDirection.y;
+                        if (std::abs(nextDistance - rayDistance) < 0.02f) {
+                            m_sampledElevation = surface;
+                            m_sampledX = point.x;
+                            m_sampledZ = point.z;
+                            m_hasElevationSample = true;
+                            break;
+                        }
+                        rayDistance = nextDistance;
+                    }
+                }
+            }
+        }
+
         const float speed = m_camera.projection.orthoHeight * 0.65f;
         const float dt = static_cast<float>(std::clamp(frameDt, 0.0, 0.05));
         const bool rDown = in.isKeyDown(Key::R);
@@ -1776,6 +1818,17 @@ protected:
 
         ImGui::TextColored(ImVec4(0.70f, 0.52f, 0.93f, 1.0f), "ISLAND GENERATOR");
         ImGui::TextDisabled("PROCEDURAL WORLD LAB");
+        ImGui::Spacing();
+        ImGui::Separator();
+
+        ImGui::Text("ELEVATION PROBE");
+        ImGui::TextDisabled("Left-click the map to sample terrain height.");
+        if (m_hasElevationSample) {
+            ImGui::Text("Elevation  %.2f m", m_sampledElevation);
+            ImGui::TextDisabled("Position  X %.1f m  Z %.1f m", m_sampledX, m_sampledZ);
+        } else {
+            ImGui::TextDisabled("No map point sampled yet.");
+        }
         ImGui::Spacing();
         ImGui::Separator();
 
@@ -2606,6 +2659,10 @@ private:
     std::vector<std::uint8_t> m_rainfallPixels;
     std::vector<std::uint8_t> m_biomePixels;
     int m_displayMode = 0;
+    bool m_hasElevationSample = false;
+    float m_sampledElevation = 0.0f;
+    float m_sampledX = 0.0f;
+    float m_sampledZ = 0.0f;
     bool m_climateDirty = false;
     std::string m_exportStatus;
     std::string m_validationStatus;
