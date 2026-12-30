@@ -2,7 +2,13 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.6.0 — lagoon atolls and coastal process modifiers
+## Current version: 1.7.0 — atoll terrain profiles and satellite island types
+
+- Reworks lagoon atolls from flat discs into variable-width reef islands with irregular grassy plateau relief. The outer rim rises over the first approximately 25 m inland from the shoreline, then retains gentle broad-scale variation.
+- Atolls now generate one to three naturally shaped lagoon entrances, with variable ring thickness around the circumference.
+- Adds independent satellite island profiles: Standard (full hills/ridges/mountains), Low island (rolling low relief), and Lagoon / atoll. Satellite terrain type is independent of the main island, so standard mountainous satellites can surround a lagoon atoll.
+- Strongly negative satellite spacing can place islands within the main island's footprint, including the central lagoon at -1000 m, where the generated satellite landform can occupy the lagoon.
+- The 1.6.0 coastal erosion and drainage sediment-deposit modifiers remain separate manual passes.
 
 - Adds a distinct Lagoon / atoll island type: a low, irregular reef ring enclosing a central lagoon, with a natural ocean inlet. The island-type choice is independent of the existing archipelago layout controls.
 - Adds repeatable Coastal erosion and Drainage sediment deposits buttons alongside thermal and river-valley erosion. Coastal erosion retreats exposed shore slopes without cutting below sea level; sediment deposition raises low-energy river reaches and banks, with stronger deposits on larger channels.
