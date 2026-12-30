@@ -2365,6 +2365,8 @@ private:
                 {"satellite_size", m_settings.satelliteSize},                {"mountain_strength", m_settings.mountainStrength},
                 {"surface_roughness", m_settings.surfaceRoughness},
                 {"layout_style", m_settings.layoutStyle},
+                {"main_island_type", m_settings.islandType},
+                {"satellite_island_type", m_settings.satelliteType},
                 {"thermal_erosion_passes", m_thermalPasses},
                 {"drainage_erosion_passes", m_drainagePasses}
             };
