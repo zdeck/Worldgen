@@ -604,7 +604,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             float mask = 0.0f;
             int dominantIslandType = 0;
             float dominantRadial = 0.0f;
-            float dominantRadius = 1.0f;
             float dominantCoastline = 1.0f;
             float dominantInnerRadius = 0.0f;
             for (const auto& island : islands) {
@@ -679,7 +678,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     mask = islandMask;
                     dominantIslandType = island.type;
                     dominantRadial = radial;
-                    dominantRadius = island.radius;
                     dominantCoastline = coastline;
                     dominantInnerRadius = innerRadius;
                 }
