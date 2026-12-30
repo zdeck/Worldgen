@@ -5,6 +5,7 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 ## Current version: 1.7.1 — broad atoll shore profiles
 
 - Shapes atolls with a broad, gently rising outer beach, a separate shallow slope down into the lagoon, and a grassy plateau between them. Shore ramps scale to the local reef thickness, so narrow and wide atolls retain readable beaches instead of cliff-like edges.
+- Retains variable reef thickness, one-to-three lagoon entrances, and independent standard / low / atoll satellite profiles.
 - Atolls now generate one to three naturally shaped lagoon entrances, with variable ring thickness around the circumference.
 - Adds independent satellite island profiles: Standard (full hills/ridges/mountains), Low island (rolling low relief), and Lagoon / atoll. Satellite terrain type is independent of the main island, so standard mountainous satellites can surround a lagoon atoll.
 - Strongly negative satellite spacing can place islands within the main island's footprint, including the central lagoon at -1000 m, where the generated satellite landform can occupy the lagoon.
@@ -159,5 +160,3 @@ The original implementation roadmap is complete. Worldgen 1.0 passed the local W
 - Island elevations and bathymetric shelf widths are first-pass kilometre-scale models; coastal shape now has multi-scale variation, but shoreline resolution remains limited by the 32 m source heightmap spacing.
 - The terrain is not a full tectonic or sediment-transport simulation.
 - Generation and export validation are deterministic within the same build/platform; cross-platform floating-point identity is not guaranteed.
-
-- The 1.7.0 variable reef thickness, one-to-three lagoon entrances, and independent standard / low / atoll satellite profiles remain in place.
