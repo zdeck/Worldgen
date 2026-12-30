@@ -602,6 +602,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float dx = nx + warpX;
             const float dz = nz + warpZ;
             float mask = 0.0f;
+            int dominantIslandType = 0;
+            float dominantRadial = 0.0f;
+            float dominantRadius = 1.0f;
             for (const auto& island : islands) {
                 const float ix = dx - island.x;
                 const float iz = dz - island.z;
@@ -658,7 +661,12 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     }
                     islandMask *= innerLand * inlet;
                 }
-                mask = std::max(mask, islandMask);
+                if (islandMask > mask) {
+                    mask = islandMask;
+                    dominantIslandType = island.type;
+                    dominantRadial = radial;
+                    dominantRadius = island.radius;
+                }
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
             const float detail = fractalNoise(nx * 6.0f, nz * 6.0f, seed + 43u);
@@ -712,33 +720,19 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
             float terrainHeight = std::max(
                 0.0f, lowland + geologicalRelief * settings.mountainStrength);
-            float strongestIslandInfluence = 0.0f;
-            for (const auto& island : islands) {
-                const float ix = dx - island.x;
-                const float iz = dz - island.z;
-                const float radial = std::sqrt(ix * ix + iz * iz);
-                const float influence = smooth(std::clamp(
-                    (island.radius * 1.22f - radial) / (island.radius * 0.22f),
-                    0.0f, 1.0f));
-                if (influence <= strongestIslandInfluence) continue;
-                strongestIslandInfluence = influence;
-                if (island.type == 2) {
-                    const float inlandDistance =
-                        std::max(0.0f, (island.radius - radial) *
-                                             0.5f * settings.worldSizeMeters);
-                    const float plateauRise =
-                        smooth(std::clamp(inlandDistance / 25.0f, 0.0f, 1.0f));
-                    terrainHeight = std::max(0.0f,
-                        0.62f + 0.48f * plateauRise +
-                        broad * 0.12f + detail * 0.055f);
-                } else if (island.type == 1) {
-                    terrainHeight = std::max(0.0f,
-                        0.72f + broad * 0.16f +
-                        detail * (0.07f * settings.surfaceRoughness));
-                } else {
-                    terrainHeight = std::max(
-                        0.0f, lowland + geologicalRelief * settings.mountainStrength);
-                }
+            if (dominantIslandType == 2) {
+                const float inlandDistance =
+                    std::max(0.0f, (dominantRadius - dominantRadial) *
+                                         0.5f * settings.worldSizeMeters);
+                const float plateauRise =
+                    smooth(std::clamp(inlandDistance / 25.0f, 0.0f, 1.0f));
+                terrainHeight = std::max(0.0f,
+                    0.62f + 0.48f * plateauRise +
+                    broad * 0.12f + detail * 0.055f);
+            } else if (dominantIslandType == 1) {
+                terrainHeight = std::max(0.0f,
+                    0.72f + broad * 0.16f +
+                    detail * (0.07f * settings.surfaceRoughness));
             }
             const float elevation = mask * terrainHeight * map.cellSize();
             map.setSample(x, z, elevation);
