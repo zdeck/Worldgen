@@ -2,11 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.7.2 — low-relief atoll shores
+## Current version: 1.7.3 — softened lagoon entrance channels
 
-- Broadens both the outer beach and lagoon-facing slope, reducing the rate of elevation gain across the reef.
-- Lowers the atoll plateau to just above the slope-map shoreline threshold, so the grassy interior stays green without reading as a raised ring.
-- Reduces broad and fine terrain noise on atolls to keep the low-relief shore profile from being overwhelmed by local height variation.
+- Widens the angular transition at lagoon entrances so channel banks taper into the reef instead of forming steep cut walls.
+- Retains the existing inlet count and opening widths while spreading the bank slope over a broader distance.
+- Keeps the 1.7.2 low-relief outer beach, lagoon-facing slope, and barely elevated grassy plateau.
 - Retains variable reef thickness, one-to-three lagoon entrances, and independent standard / low / atoll satellite profiles.
 - Atolls now generate one to three naturally shaped lagoon entrances, with variable ring thickness around the circumference.
 - Adds independent satellite island profiles: Standard (full hills/ridges/mountains), Low island (rolling low relief), and Lagoon / atoll. Satellite terrain type is independent of the main island, so standard mountainous satellites can surround a lagoon atoll.
