@@ -1611,7 +1611,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.4", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.8.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1743,6 +1743,8 @@ protected:
 
         // A left click in the viewport samples the terrain surface. Construct
         // an orthographic camera ray, then iteratively intersect the heightmap.
+        // Keep the last attempted ray position even on failure so the overlay
+        // can show where the current intersection process stopped.
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
             !ImGui::GetIO().WantCaptureMouse) {
             const ImVec2 mouse = ImGui::GetMousePos();
@@ -1758,6 +1760,10 @@ protected:
                     cameraRight * (ndcX * m_camera.projection.orthoHeight * aspect * 0.5f) +
                     cameraUp * (ndcY * m_camera.projection.orthoHeight * 0.5f);
                 const glm::vec3 rayDirection = glm::normalize(cameraForward);
+                m_hasProbeAttempt = true;
+                m_probeHit = false;
+                m_probeMarkerPosition = rayOrigin;
+
                 Entity terrain = terrainEntity();
                 if (terrain.valid() && terrain.has<TerrainComponent>()) {
                     const auto& heightmap = terrain.get<TerrainComponent>().heightmap;
@@ -1765,6 +1771,7 @@ protected:
                         ? (0.0f - rayOrigin.y) / rayDirection.y : -1.0f;
                     for (int iteration = 0; iteration < 8 && rayDistance >= 0.0f; ++iteration) {
                         const glm::vec3 point = rayOrigin + rayDirection * rayDistance;
+                        m_probeMarkerPosition = point;
                         if (point.x < 0.0f || point.z < 0.0f ||
                             point.x > heightmap.cellsX() * heightmap.cellSize() ||
                             point.z > heightmap.cellsZ() * heightmap.cellSize()) break;
@@ -1775,6 +1782,8 @@ protected:
                             m_sampledX = point.x;
                             m_sampledZ = point.z;
                             m_hasElevationSample = true;
+                            m_probeMarkerPosition = glm::vec3(point.x, surface, point.z);
+                            m_probeHit = true;
                             break;
                         }
                         rayDistance = nextDistance;
@@ -1823,11 +1832,17 @@ protected:
 
         ImGui::Text("ELEVATION PROBE");
         ImGui::TextDisabled("Left-click the map to sample terrain height.");
-        if (m_hasElevationSample) {
-            ImGui::Text("Elevation  %.2f m", m_sampledElevation);
-            ImGui::TextDisabled("Position  X %.1f m  Z %.1f m", m_sampledX, m_sampledZ);
+        if (m_hasProbeAttempt) {
+            if (m_probeHit)
+                ImGui::TextColored(ImVec4(0.12f, 0.48f, 0.22f, 1.0f), "Latest click: HIT");
+            else
+                ImGui::TextColored(ImVec4(0.72f, 0.12f, 0.10f, 1.0f), "Latest click: NO HIT");
         } else {
             ImGui::TextDisabled("No map point sampled yet.");
+        }
+        if (m_hasElevationSample) {
+            ImGui::Text("Last valid elevation  %.2f m", m_sampledElevation);
+            ImGui::TextDisabled("Position  X %.1f m  Z %.1f m", m_sampledX, m_sampledZ);
         }
         ImGui::Spacing();
         ImGui::Separator();
@@ -2044,6 +2059,42 @@ protected:
         ImGui::BulletText("R  -  regenerate with next seed");
 
         ImGui::End();
+
+        // Project the exact world-space position retained by the probe back
+        // into the viewport. The marker follows the sampled point as the
+        // camera moves; red indicates the latest click did not intersect.
+        if (m_hasProbeAttempt && display.x > 0.0f && display.y > 0.0f) {
+            const glm::vec3 cameraRight = m_camera.transform.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 cameraUp = m_camera.transform.rotation * glm::vec3(0, 1, 0);
+            const glm::vec3 cameraForward = m_camera.transform.rotation * glm::vec3(0, 0, -1);
+            const glm::vec3 relative = m_probeMarkerPosition - m_camera.transform.position;
+            const float depth = glm::dot(relative, cameraForward);
+            if (depth > 0.0f) {
+                const float aspect = display.x / display.y;
+                const float halfHeight = m_camera.projection.orthoHeight * 0.5f;
+                const float halfWidth = halfHeight * aspect;
+                const float ndcX = glm::dot(relative, cameraRight) / halfWidth;
+                const float ndcY = glm::dot(relative, cameraUp) / halfHeight;
+                const ImVec2 marker(
+                    (ndcX + 1.0f) * 0.5f * display.x,
+                    (1.0f - ndcY) * 0.5f * display.y);
+                const ImU32 markerColor = m_probeHit
+                    ? IM_COL32(40, 235, 125, 255)
+                    : IM_COL32(255, 65, 55, 255);
+                ImDrawList* markerDraw = ImGui::GetForegroundDrawList();
+                markerDraw->AddCircleFilled(marker, 9.0f, IM_COL32(20, 22, 24, 235), 20);
+                markerDraw->AddCircle(marker, 8.0f, markerColor, 20, 2.5f);
+                markerDraw->AddLine(ImVec2(marker.x - 14.0f, marker.y),
+                                    ImVec2(marker.x + 14.0f, marker.y), markerColor, 2.0f);
+                markerDraw->AddLine(ImVec2(marker.x, marker.y - 14.0f),
+                                    ImVec2(marker.x, marker.y + 14.0f), markerColor, 2.0f);
+                const char* markerLabel = m_probeHit ? "SAMPLED" : "NO HIT";
+                const ImVec2 labelPosition(marker.x + 14.0f, marker.y - 24.0f);
+                markerDraw->AddText(ImVec2(labelPosition.x + 1.0f, labelPosition.y + 1.0f),
+                                    IM_COL32(15, 15, 15, 230), markerLabel);
+                markerDraw->AddText(labelPosition, markerColor, markerLabel);
+            }
+        }
 
         // Screen-space scale bar derived from the orthographic camera's world
         // height. The terrain grid spans 4,096 metres at 32 m per sample.
@@ -2442,7 +2493,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.7.4";
+            document["generator_version"] = "1.8.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2503,7 +2554,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.7.4" ||
+                    candidate.at("generator_version") != "1.8.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -2660,6 +2711,9 @@ private:
     std::vector<std::uint8_t> m_biomePixels;
     int m_displayMode = 0;
     bool m_hasElevationSample = false;
+    bool m_hasProbeAttempt = false;
+    bool m_probeHit = false;
+    glm::vec3 m_probeMarkerPosition{0.0f};
     float m_sampledElevation = 0.0f;
     float m_sampledX = 0.0f;
     float m_sampledZ = 0.0f;
