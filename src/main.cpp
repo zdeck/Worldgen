@@ -43,6 +43,7 @@ struct IslandSettings {
     float surfaceRoughness = 1.0f;
     int layoutStyle = 0; // 0 balanced, 1 chain, 2 clustered, 3 scattered
     int islandType = 0; // 0 standard, 1 lagoon atoll
+    int satelliteType = 0; // 0 standard, 1 low island, 2 lagoon atoll
 };
 
 struct ClimateSettings {
@@ -312,7 +313,11 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const std::uint32_t geology = mixBits(seed ^ 0x68bc21ebu);
 
     // Main-island scale, satellite scale and coast-to-coast spacing are independent.
-    struct IslandShape { float x, z, radius, phase; std::uint32_t coastSeed; };
+    struct IslandShape {
+        float x, z, radius, phase;
+        std::uint32_t coastSeed;
+        int type;
+    };
     std::vector<IslandShape> islands;
     const float mainRadius = 0.34f * (settings.landmassSize / 0.62f);
     // Coordinates span [-1, 1], so convert metres to the full two-unit
@@ -323,7 +328,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     float mainCenterX = 0.0f;
     float mainCenterZ = 0.0f;
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
-                       mixBits(seed ^ 0x3c6ef372u)});
+                       mixBits(seed ^ 0x3c6ef372u), settings.islandType == 1 ? 2 : 0});
 
     // Chain layout: start at a map corner and follow a bounded cubic Bezier
     // spline toward a far edge. The spline's control points stay inside the
@@ -490,7 +495,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             pz = std::clamp(pz, -maxCenter, maxCenter);
         }
         islands.push_back({px, pz, radius, random01(salt + 104u) * 6.2831853f,
-                           mixBits(seed ^ salt ^ 0xa54ff53au)});
+                           mixBits(seed ^ salt ^ 0xa54ff53au), settings.satelliteType});
     }
 
     // Resolve accidental overlaps only in layouts intended to keep distinct
@@ -623,20 +628,34 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     0.020f * fineCoast);
                 float islandMask = smooth(std::clamp(
                     (coastline - radial) / 0.105f, 0.0f, 1.0f));
-                if (settings.islandType == 1 && &island == &islands.front()) {
+                if (island.type == 2) {
+                    const float thicknessWave = valueNoise(
+                        coastX * 3.7f + 21.0f, coastZ * 3.7f - 11.0f,
+                        island.coastSeed ^ 0x27d4eb2du);
                     const float innerRadius = island.radius *
-                        (0.49f + 0.035f * std::sin(angle * 3.0f + island.phase) +
-                         0.025f * broadCoast);
+                        (0.43f + 0.075f * std::sin(angle * 3.0f + island.phase) +
+                         0.055f * broadCoast + 0.035f * mediumCoast +
+                         0.025f * thicknessWave);
                     const float innerLand = smooth(std::clamp(
                         (radial - innerRadius) / 0.055f, 0.0f, 1.0f));
-                    const float inletAngle = random01(0x4f1bbcdcu) * 6.2831853f;
-                    const float angleDelta = std::abs(std::remainder(
-                        angle - inletAngle, 6.2831853f));
-                    const float inletWidth = 0.18f + 0.045f *
-                        valueNoise(std::cos(angle) * 4.0f, std::sin(angle) * 4.0f,
-                                   island.coastSeed ^ 0x27d4eb2du);
-                    const float inlet = smooth(std::clamp(
-                        (angleDelta - inletWidth) / 0.055f, 0.0f, 1.0f));
+                    const int entranceCount = 1 +
+                        static_cast<int>(mixBits(island.coastSeed ^ 0x165667b1u) % 3u);
+                    float inlet = 1.0f;
+                    for (int entrance = 0; entrance < entranceCount; ++entrance) {
+                        const std::uint32_t entranceSalt =
+                            0x9e3779b9u * static_cast<std::uint32_t>(entrance + 1);
+                        const float inletAngle =
+                            static_cast<float>(mixBits(island.coastSeed ^ entranceSalt) & 0x00ffffffu) /
+                            16777215.0f * 6.2831853f;
+                        const float angleDelta = std::abs(std::remainder(
+                            angle - inletAngle, 6.2831853f));
+                        const float inletWidth = 0.13f + 0.09f *
+                            (static_cast<float>(mixBits(island.coastSeed ^ (entranceSalt + 71u)) &
+                                                 0x00ffffffu) / 16777215.0f);
+                        const float entranceMask = smooth(std::clamp(
+                            (angleDelta - inletWidth) / 0.055f, 0.0f, 1.0f));
+                        inlet = std::min(inlet, entranceMask);
+                    }
                     islandMask *= innerLand * inlet;
                 }
                 mask = std::max(mask, islandMask);
@@ -691,9 +710,36 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             const float lowland = std::max(0.15f, 1.25f + broad * 1.8f -
                                                        basinField + detail * (0.55f * settings.surfaceRoughness));
             const float geologicalRelief = rangeField + massifField + volcanicField * 0.42f;
-            const float terrainHeight = settings.islandType == 1
-                ? std::max(0.0f, 0.50f + broad * 0.06f + detail * 0.02f)
-                : std::max(0.0f, lowland + geologicalRelief * settings.mountainStrength);
+            float terrainHeight = std::max(
+                0.0f, lowland + geologicalRelief * settings.mountainStrength);
+            float strongestIslandInfluence = 0.0f;
+            for (const auto& island : islands) {
+                const float ix = dx - island.x;
+                const float iz = dz - island.z;
+                const float radial = std::sqrt(ix * ix + iz * iz);
+                const float influence = smooth(std::clamp(
+                    (island.radius * 1.22f - radial) / (island.radius * 0.22f),
+                    0.0f, 1.0f));
+                if (influence <= strongestIslandInfluence) continue;
+                strongestIslandInfluence = influence;
+                if (island.type == 2) {
+                    const float inlandDistance =
+                        std::max(0.0f, (island.radius - radial) *
+                                             0.5f * settings.worldSizeMeters);
+                    const float plateauRise =
+                        smooth(std::clamp(inlandDistance / 25.0f, 0.0f, 1.0f));
+                    terrainHeight = std::max(0.0f,
+                        0.62f + 0.48f * plateauRise +
+                        broad * 0.12f + detail * 0.055f);
+                } else if (island.type == 1) {
+                    terrainHeight = std::max(0.0f,
+                        0.72f + broad * 0.16f +
+                        detail * (0.07f * settings.surfaceRoughness));
+                } else {
+                    terrainHeight = std::max(
+                        0.0f, lowland + geologicalRelief * settings.mountainStrength);
+                }
+            }
             const float elevation = mask * terrainHeight * map.cellSize();
             map.setSample(x, z, elevation);
         }
@@ -1528,7 +1574,7 @@ std::vector<std::uint8_t> makeRainfallTexture(
 
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.6.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.7.0", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1731,7 +1777,13 @@ protected:
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##island_type", &m_settings.islandType,
                      islandTypes, IM_ARRAYSIZE(islandTypes));
-        ImGui::TextDisabled("Atolls form a low reef ring around an open lagoon.");
+        ImGui::TextDisabled("Atolls have variable-width grassy rims and 1-3 lagoon entrances.");
+        ImGui::Text("SATELLITE ISLAND TYPE");
+        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll"};
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::Combo("##satellite_type", &m_settings.satelliteType,
+                     satelliteTypes, IM_ARRAYSIZE(satelliteTypes));
+        ImGui::TextDisabled("Satellite terrain is independent of the main island type.");
 
         ImGui::Text("ARCHIPELAGO LAYOUT");
         const char* layoutStyles[] = {"Balanced", "Island chain", "Clustered", "Scattered"};
@@ -2300,7 +2352,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.6.0";
+            document["generator_version"] = "1.7.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2358,7 +2410,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.6.0" ||
+                    candidate.at("generator_version") != "1.7.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -2448,7 +2500,8 @@ private:
                m_settings.mountainStrength != m_generatedSettings.mountainStrength ||
                m_settings.surfaceRoughness != m_generatedSettings.surfaceRoughness ||
                m_settings.layoutStyle != m_generatedSettings.layoutStyle ||
-                m_settings.islandType != m_generatedSettings.islandType;
+               m_settings.islandType != m_generatedSettings.islandType ||
+               m_settings.satelliteType != m_generatedSettings.satelliteType;
     }
 
     void regenerate(bool randomizeSeed = true) {
