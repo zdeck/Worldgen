@@ -47,7 +47,7 @@ float seaLevelMeters(const world::Heightmap&) {
 struct IslandSettings {
     float landmassSize = 0.62f;
     float worldSizeMeters = 4096.0f;
-    float underwaterSkirtDropPerMeter = 1.0f;
+    float underwaterSkirtDropPerMeter = 0.25f;
     int satelliteCount = 4;
     float satelliteSpacingMeters = 100.0f;
     float satelliteSize = 0.72f;
@@ -644,13 +644,24 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     coastX * 6.5f - 19.0f, coastZ * 6.5f + 5.0f, island.coastSeed ^ 0x9e3779b9u);
                 const float fineCoast = valueNoise(
                     coastX * 12.0f + 3.0f, coastZ * 12.0f + 29.0f, island.coastSeed ^ 0x85ebca6bu);
-                const float coastline = island.radius * (
+                const float standardCoastline = island.radius * (
                     1.0f +
                     0.075f * std::sin(angle * 3.0f + island.phase) +
                     0.035f * std::sin(angle * 7.0f - island.phase * 0.7f) +
                     0.105f * broadCoast +
                     0.050f * mediumCoast +
                     0.020f * fineCoast);
+                // Volcanic islands have a distinct radial silhouette: narrow,
+                // steep-sided headlands project outward as volcanic spires,
+                // separated by deeply indented bays. This changes the actual
+                // island mask, not merely the height of peaks inside a round coast.
+                const float volcanicSpireLobes = std::pow(std::max(
+                    0.0f, std::cos(angle * 5.0f + island.phase)), 7.0f);
+                const float volcanicCoastline = island.radius * (
+                    0.76f + 0.34f * volcanicSpireLobes +
+                    0.035f * broadCoast + 0.018f * mediumCoast);
+                const float coastline = island.type == 3
+                    ? volcanicCoastline : standardCoastline;
                 float islandMask = smooth(std::clamp(
                     (coastline - radial) / 0.105f, 0.0f, 1.0f));
                 float innerRadius = 0.0f;
@@ -968,8 +979,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 const float volcanicRelief = broadVolcano + calderaRim +
                     spires - craterBasin;
                 terrainHeight = std::max(0.0f,
-                    0.28f + volcanicRelief * (settings.mountainStrength / 8.0f) +
-                    ruggedness * 0.16f * settings.surfaceRoughness);
+                    0.28f + volcanicRelief * 3.5f *
+                        (settings.mountainStrength / 8.0f) +
+                    ruggedness * 0.28f * settings.surfaceRoughness);
             }
             // Heightmap elevations use the same absolute datum as the water plane.
             // Keep the shoreline at sea level while scaling land relief with
@@ -2924,7 +2936,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.0";
+            document["generator_version"] = "1.9.1";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2986,7 +2998,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.0" ||
+                    candidate.at("generator_version") != "1.9.1" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
