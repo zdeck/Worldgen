@@ -714,7 +714,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     // Fjords are broad, coast-connected glacial valleys. Their
                     // radial corridors cut through the coastline, widening
                     // toward the sea rather than forming isolated inland grooves.
-                    const int fjordCount = 3 +
+                    const int fjordCount = 1 +
                         static_cast<int>(mixBits(island.coastSeed ^ 0x51ed270bu) % 3u);
                     float fjordCut = 0.0f;
                     for (int fjord = 0; fjord < fjordCount; ++fjord) {
@@ -2936,7 +2936,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.1";
+            document["generator_version"] = "1.9.2";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2998,7 +2998,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.1" ||
+                    candidate.at("generator_version") != "1.9.2" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
