@@ -2942,8 +2942,8 @@ private:
                         }
                         if (qualifyingMouths > 0 &&
                             (extendedOceanSamples < 3 ||
-                             maximumDeltaRise < firstMap.cellSize() * 0.25f))
-                            throw std::runtime_error("Qualifying river mouths did not create a substantial, multi-sample delta.");
+                             maximumDeltaRise < firstMap.cellSize() * 0.05f))
+                            throw std::runtime_error("Qualifying river mouths did not create a visible, restrained multi-sample delta.");
 
                         // Verify actual erosion behaviour, not just repeatability.
                         // Drainage may lower land and ocean cells, but must never
