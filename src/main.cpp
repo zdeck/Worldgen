@@ -1294,7 +1294,7 @@ void applyCoastalErosion(world::Heightmap& map) {
     writeHeights(map,result);
 }
 
-void applyDrainageSedimentDeposits(world::Heightmap& map) {
+void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMeter = 0.25f) {
     const auto flow = computeFlowField(map);
     auto heights = readHeights(map);
     constexpr float threshold = 24.0f;
@@ -1474,7 +1474,7 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
             const float distance = std::isfinite(shoreDistance[index])
                 ? shoreDistance[index] : 0.0f;
             heights[index] = seaLevelMeters(map) -
-                distance * 0.25f;
+                distance * skirtDropPerMeter;
         }
     }
     writeHeights(map, heights);
@@ -2841,7 +2841,7 @@ private:
         if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
         else if (modifier == 1) { applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter); ++m_drainagePasses; }
         else if (modifier == 2) { applyCoastalErosion(heightmap); ++m_coastalPasses; }
-        else if (modifier == 3) { applyDrainageSedimentDeposits(heightmap); ++m_sedimentPasses; }
+        else if (modifier == 3) { applyDrainageSedimentDeposits(heightmap, m_settings.underwaterSkirtDropPerMeter); ++m_sedimentPasses; }
         refreshMapTextures(terrain);
     }
 
