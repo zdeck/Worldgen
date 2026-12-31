@@ -2827,6 +2827,31 @@ private:
                                 [](float value) { return std::isfinite(value); }))
                             throw std::runtime_error("River valley shaping is not deterministic or produced invalid heights.");
 
+                        // Delta deposition must be deterministic and extend land
+                        // at real D8 river mouths rather than stamping inland fans.
+                        auto sedimentA = firstMap;
+                        auto sedimentB = repeatedMap;
+                        applyDrainageSedimentDeposits(sedimentA);
+                        applyDrainageSedimentDeposits(sedimentB);
+                        const auto sedimentHeightsA = readHeights(sedimentA);
+                        const auto sedimentHeightsB = readHeights(sedimentB);
+                        if (sedimentHeightsA != sedimentHeightsB ||
+                            !std::all_of(sedimentHeightsA.begin(), sedimentHeightsA.end(),
+                                [](float value) { return std::isfinite(value); }))
+                            throw std::runtime_error("River-mouth delta deposition is not deterministic or produced invalid heights.");
+                        std::size_t qualifyingMouths = 0;
+                        std::size_t extendedOceanSamples = 0;
+                        for (std::size_t i = 0; i < heights.size(); ++i) {
+                            if (!flow.ocean[i] && flow.streamAccumulation[i] >= 24.0f &&
+                                flow.receiver[i] < heights.size() && flow.ocean[flow.receiver[i]])
+                                ++qualifyingMouths;
+                            if (flow.ocean[i] && heights[i] <= seaLevelMeters(firstMap) &&
+                                sedimentHeightsA[i] > seaLevelMeters(firstMap))
+                                ++extendedOceanSamples;
+                        }
+                        if (qualifyingMouths > 0 && extendedOceanSamples == 0)
+                            throw std::runtime_error("Qualifying river mouths did not extend land into the ocean.");
+
                         // Verify actual erosion behaviour, not just repeatability.
                         // Drainage may lower land and ocean cells, but must never
                         // deposit material in this incision-only pass. At least one
