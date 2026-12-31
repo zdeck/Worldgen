@@ -54,8 +54,8 @@ struct IslandSettings {
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
     int layoutStyle = 0; // 0 balanced, 1 chain, 2 clustered, 3 scattered
-    int islandType = 0; // 0 standard, 1 atoll, 2 volcanic, 3 glacial, 4 mesa, 5 raised coral
-    int satelliteType = 0; // 0 standard, 1 low, 2 atoll, 3 volcanic, 4 glacial, 5 mesa, 6 raised coral
+    int islandType = 0; // 0 standard, 1 atoll, 2 volcanic, 3 glacial, 4 mesa
+    int satelliteType = 0; // 0 standard, 1 low, 2 atoll, 3 volcanic, 4 glacial, 5 mesa
 };
 
 struct ClimateSettings {
@@ -342,8 +342,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const int mainIslandShapeType = settings.islandType == 1 ? 2 :
                                     settings.islandType == 2 ? 3 :
                                     settings.islandType == 3 ? 4 :
-                                    settings.islandType == 4 ? 5 :
-                                    settings.islandType == 5 ? 6 : 0;
+                                    settings.islandType == 4 ? 5 : 0;
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
                        mixBits(seed ^ 0x3c6ef372u), mainIslandShapeType});
 
@@ -907,18 +906,6 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                         (2.75f + plateauNoise * 0.16f +
                          gullyNoise * 0.10f * settings.surfaceRoughness) * escarpment -
                         erosion * escarpment);
-                } else {
-                    // Raised coral: a more continuous, gently uneven limestone
-                    // table with scattered solution depressions and a steeper,
-                    // more coherent coastal escarpment.
-                    const float karstNoise = fractalNoise(
-                        plateauX * 7.0f + 41.0f, plateauZ * 7.0f - 27.0f,
-                        seed ^ 0x27d4eb2du);
-                    const float sinkholes = std::max(0.0f, 0.22f - karstNoise) * 1.5f;
-                    terrainHeight = std::max(0.0f,
-                        (2.45f + plateauNoise * 0.10f +
-                         karstNoise * 0.055f * settings.surfaceRoughness -
-                         sinkholes) * escarpment);
                 }
             } else if (dominantIslandType == 3) {
                 // Volcanic islands use a dedicated caldera-and-spire profile
@@ -1115,6 +1102,7 @@ struct FlowField {
     std::vector<std::uint8_t> ocean;
     std::vector<std::uint8_t> streamOrder;
     std::vector<std::uint16_t> watershed;
+    std::vector<std::size_t> receiver;
 };
 
 FlowField computeFlowField(const world::Heightmap& map) {
@@ -1261,7 +1249,7 @@ FlowField computeFlowField(const world::Heightmap& map) {
             watershed[index]=watershed[downstream];
     }
     return {std::move(flow),std::move(streamAccumulation),std::move(localSlope),
-            std::move(ocean),std::move(streamOrder),std::move(watershed)};
+            std::move(ocean),std::move(streamOrder),std::move(watershed),std::move(receiver)};
 }
 
 void applyCoastalErosion(world::Heightmap& map) {
@@ -1321,6 +1309,66 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
         }
     }
     for(std::size_t i=0;i<heights.size();++i) heights[i]+=deposits[i];
+
+    // Build small alluvial fans where a qualifying D8 channel actually enters
+    // the connected ocean. The receiver gives the mouth's outward direction;
+    // each fan widens offshore and tapers in elevation toward its distal edge.
+    const float cellSize = map.cellSize();
+    const float seaLevel = seaLevelMeters(map);
+    std::vector<float> deltaDeposits(heights.size(), 0.0f);
+    for (int z = 1; z < kSamples - 1; ++z) {
+        for (int x = 1; x < kSamples - 1; ++x) {
+            const auto mouth = static_cast<std::size_t>(z * kSamples + x);
+            const auto outlet = flow.receiver[mouth];
+            if (flow.ocean[mouth] || outlet >= heights.size() ||
+                !flow.ocean[outlet] || flow.streamAccumulation[mouth] < threshold)
+                continue;
+
+            const int ox = static_cast<int>(outlet % kSamples) - x;
+            const int oz = static_cast<int>(outlet / kSamples) - z;
+            const float directionLength = std::sqrt(static_cast<float>(ox * ox + oz * oz));
+            if (directionLength < 0.5f) continue;
+            const float dirX = static_cast<float>(ox) / directionLength;
+            const float dirZ = static_cast<float>(oz) / directionLength;
+            const float discharge = std::log2(std::max(
+                flow.streamAccumulation[mouth] / threshold, 1.0f));
+            const int reach = 2 + static_cast<int>(std::clamp(discharge * 0.8f, 0.0f, 4.0f));
+            const float fanWidth = 0.45f + std::min(2.2f, discharge * 0.45f);
+            const float sedimentHeight = cellSize *
+                (0.10f + std::min(0.16f, discharge * 0.025f));
+
+            for (int step = 1; step <= reach; ++step) {
+                const float progress = static_cast<float>(step) /
+                                       static_cast<float>(reach + 1);
+                const float centerX = static_cast<float>(x) + dirX * step;
+                const float centerZ = static_cast<float>(z) + dirZ * step;
+                const float halfWidth = fanWidth * progress + 0.35f;
+                const int lateralLimit = static_cast<int>(std::ceil(halfWidth + 1.0f));
+                for (int lateral = -lateralLimit; lateral <= lateralLimit; ++lateral) {
+                    const int nx = static_cast<int>(std::round(
+                        centerX - dirZ * static_cast<float>(lateral)));
+                    const int nz = static_cast<int>(std::round(
+                        centerZ + dirX * static_cast<float>(lateral)));
+                    if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
+                        continue;
+                    const float lateralDistance = std::abs(static_cast<float>(lateral));
+                    if (lateralDistance > halfWidth + 0.25f) continue;
+                    const auto target = static_cast<std::size_t>(nz * kSamples + nx);
+                    if (!flow.ocean[target] || heights[target] > seaLevel) continue;
+                    const float lateralFade = 1.0f - lateralDistance /
+                        std::max(halfWidth + 0.5f, 0.5f);
+                    const float offshoreFade = 1.0f - 0.55f * progress;
+                    const float deposit = sedimentHeight *
+                        std::max(0.0f, lateralFade) * offshoreFade;
+                    deltaDeposits[target] = std::max(deltaDeposits[target], deposit);
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < heights.size(); ++i) {
+        if (deltaDeposits[i] > 0.0f)
+            heights[i] = std::max(heights[i], seaLevel + deltaDeposits[i]);
+    }
     writeHeights(map,heights);
 }
 
@@ -2232,13 +2280,13 @@ protected:
         ImGui::TextDisabled("Smaller values produce a more compact main island");
 
         ImGui::Text("ISLAND TYPE");
-        const char* islandTypes[] = {"Standard island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa", "Raised coral"};
+        const char* islandTypes[] = {"Standard island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##island_type", &m_settings.islandType,
                      islandTypes, IM_ARRAYSIZE(islandTypes));
-        ImGui::TextDisabled("Glacial islands have fjords; mesa and raised coral share a plateau base with different erosion.");
+        ImGui::TextDisabled("Glacial islands have fjords; mesa islands have eroded raised plateaus.");
         ImGui::Text("SATELLITE ISLAND TYPE");
-        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa", "Raised coral"};
+        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##satellite_type", &m_settings.satelliteType,
                      satelliteTypes, IM_ARRAYSIZE(satelliteTypes));
@@ -2701,7 +2749,7 @@ private:
                 if (readHeights(makeIsland(1337u, standardSatellites)) ==
                     readHeights(makeIsland(1337u, volcanicSatellites)))
                     throw std::runtime_error("Volcanic satellite type does not affect terrain.");
-                for (int type = 4; type <= 6; ++type) {
+                for (int type = 4; type <= 5; ++type) {
                     IslandSettings profileSatellites = standardSatellites;
                     profileSatellites.satelliteType = type;
                     if (readHeights(makeIsland(1337u, standardSatellites)) ==
@@ -2713,7 +2761,7 @@ private:
             // Vertical relief scales with horizontal island scale. After
             // dividing by cell size, the same seed and settings must retain
             // the same normalized profile at the smallest and largest maps.
-            for (const int islandType : {0, 1, 2, 3, 4, 5}) {
+            for (const int islandType : {0, 1, 2, 3, 4}) {
                 IslandSettings compact{};
                 compact.worldSizeMeters = 128.0f;
                 compact.satelliteCount = 0;
@@ -2763,7 +2811,8 @@ private:
                         flow.localSlope != repeatedFlow.localSlope ||
                         flow.ocean != repeatedFlow.ocean ||
                         flow.streamOrder != repeatedFlow.streamOrder ||
-                        flow.watershed != repeatedFlow.watershed)
+                        flow.watershed != repeatedFlow.watershed ||
+                        flow.receiver != repeatedFlow.receiver)
                         throw std::runtime_error("Hydrology output is not deterministic.");
 
                     if (seedIndex == 0) {
@@ -2936,7 +2985,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.2";
+            document["generator_version"] = "1.9.3";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2998,7 +3047,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.2" ||
+                    candidate.at("generator_version") != "1.9.3" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
