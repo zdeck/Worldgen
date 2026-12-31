@@ -2310,6 +2310,35 @@ private:
 
     void runValidationSuite() {
         try {
+            // Keep the probe's triangle intersection covered independently of
+            // generated terrain: flat ground, a steep plane, and a ridge.
+            {
+                world::Heightmap flat(3, 3, 1.0f);
+                flat.setSamples(std::vector<float>(9, 4.0f));
+                glm::vec3 hit{0.0f};
+                if (!intersectRenderedTerrain(flat, glm::vec3(0.5f, 10.0f, 0.5f),
+                                              glm::vec3(0.0f, -1.0f, 0.0f), hit) ||
+                    std::abs(hit.y - 4.0f) > 0.001f)
+                    throw std::runtime_error("Elevation probe failed its flat-surface intersection check.");
+
+                world::Heightmap steep(3, 3, 1.0f);
+                steep.setSamples({0.0f, 3.0f, 6.0f,
+                                  0.0f, 3.0f, 6.0f,
+                                  0.0f, 3.0f, 6.0f});
+                if (!intersectRenderedTerrain(steep, glm::vec3(0.1f, 4.0f, 0.5f),
+                                              glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f)), hit) ||
+                    hit.x < 0.9f || hit.x > 1.2f)
+                    throw std::runtime_error("Elevation probe failed its steep-slope intersection check.");
+
+                world::Heightmap ridge(3, 3, 1.0f);
+                ridge.setSamples({0.0f, 10.0f, 0.0f,
+                                  0.0f, 10.0f, 0.0f,
+                                  0.0f, 10.0f, 0.0f});
+                if (!intersectRenderedTerrain(ridge, glm::vec3(0.25f, 6.0f, 0.5f),
+                                              glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f)), hit) ||
+                    hit.x >= 1.0f)
+                    throw std::runtime_error("Elevation probe did not select the first ridge intersection.");
+            }
             constexpr std::array<std::uint32_t, 5> seeds{
                 1u, 42u, 1337u, 8675309u, 0xdeadbeefu
             };
