@@ -2,7 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.5 — land relief above fixed sea level
+## Current version: 1.8.6 — 1:1 submerged coastal skirt
+
+- Extends terrain mesh elevations below sea level from the nearest shoreline at a 1 m vertical drop per 1 m horizontal distance.
+- The underwater skirt continues across ocean and lagoon samples to the map edges, removing the abrupt vertical terrain cut at the shoreline.
+- Leaves above-water island relief, the fixed sea-level datum, and the separate bathymetry depth field unchanged.
 
 - Places generated land elevations above the fixed 11.2 m sea-level datum, while retaining island-size-scaled relief.
 - Ocean cells remain below the water datum; the existing metre-based bathymetry depth curve remains unchanged.
