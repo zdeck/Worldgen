@@ -1287,8 +1287,19 @@ void applyCoastalErosion(world::Heightmap& map) {
             if(distance>reach||coastalSlope<=0.0f) continue;
             const float exposure=std::clamp(coastalSlope/(0.12f*verticalScaleMeters(map)),0.0f,1.0f);
             const float proximity=1.0f-distance/(static_cast<float>(reach)+1.0f);
-            const float retreat=verticalScaleMeters(map)*0.035f*proximity*(0.25f+0.75f*exposure);
-            result[i]=std::max(seaLevelMeters(map)+0.01f,heights[i]-retreat);
+            // Newly deposited outlet banks sit close to sea level, so the
+            // previous small retreat barely changed them. Give exposed low
+            // coastal ground a stronger retreat while preserving a thin
+            // above-water margin instead of deleting the shoreline outright.
+            const float lowCoast = std::clamp(
+                1.0f - (heights[i] - seaLevelMeters(map)) /
+                    std::max(verticalScaleMeters(map) * 0.18f, 0.01f),
+                0.0f, 1.0f);
+            const float retreat = verticalScaleMeters(map) *
+                (0.045f + 0.075f * lowCoast) * proximity *
+                (0.25f + 0.75f * exposure);
+            result[i] = std::max(
+                seaLevelMeters(map) + 0.01f, heights[i] - retreat);
         }
     }
     writeHeights(map,result);
@@ -1537,7 +1548,7 @@ void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f
     // Valleys need to span several 32 m source samples to read as landforms
     // at the full-island scale. Keep the search bounded, but large enough for
     // the broadest high-order valley shoulders.
-    constexpr int kValleySearchRadius = 7;
+    constexpr int kValleySearchRadius = 5;
 
     // Incise river channels on land only. MFD accumulation spreads across
     // hillslopes and continues through the ocean; using it as an incision mask
@@ -1548,8 +1559,8 @@ void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f
             flowField.streamAccumulation[index] < kChannelThreshold) continue;
         const float discharge = flowField.streamAccumulation[index] / kChannelThreshold;
         const float incision = std::clamp(
-            0.035f * std::pow(discharge, 0.35f) * std::pow(flowField.localSlope[index], 0.70f),
-            0.0f, 0.12f * verticalScaleMeters(map));
+            0.018f * std::pow(discharge, 0.30f) * std::pow(flowField.localSlope[index], 0.60f),
+            0.0f, 0.055f * verticalScaleMeters(map));
         heights[index] -= incision;
     }
 
@@ -1576,8 +1587,8 @@ void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f
                         std::max<std::uint8_t>(flowField.streamOrder[channel], 1));
                     const float discharge = std::log2(std::max(
                         flowField.streamAccumulation[channel] / kValleyThreshold, 1.0f));
-                    const float width = 0.85f + 0.55f * std::min(order, 4.0f) +
-                                        0.18f * std::min(discharge, 3.0f);
+                    const float width = 0.65f + 0.38f * std::min(order, 4.0f) +
+                                        0.12f * std::min(discharge, 3.0f);
                     const float distanceSquared = static_cast<float>(ox * ox + oz * oz);
                     // Two-sigma cutoff retains a soft shoulder without allowing
                     // a valley's influence to spread across the whole island.
@@ -1588,8 +1599,8 @@ void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f
                     // 32 m terrain samples. Scale depth with stream order and
                     // discharge so trunk rivers form readable, gradual valleys.
                     const float depth = verticalScaleMeters(map) *
-                        (0.055f + 0.025f * std::min(order, 4.0f)) *
-                        (1.0f + 0.18f * std::min(discharge, 3.0f));
+                        (0.028f + 0.012f * std::min(order, 4.0f)) *
+                        (1.0f + 0.12f * std::min(discharge, 3.0f));
                     strongestCut = std::max(strongestCut, depth * profile);
                 }
             }
