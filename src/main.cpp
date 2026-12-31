@@ -808,9 +808,13 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     volcanicX * 5.0f + 17.0f, volcanicZ * 5.0f - 9.0f,
                     seed ^ 0x6a09e667u);
                 const float rimRadius = 0.245f + rimNoise * 0.018f;
+                const float featureCellWidth = 0.8f *
+                    (2.0f / static_cast<float>(kSamples - 1)) /
+                    std::max(dominantIslandRadius, 0.001f);
                 const float rimDistance = std::abs(volcanicRadius - rimRadius);
+                const float rimWidth = std::max(0.035f, featureCellWidth);
                 const float calderaRim = 1.65f * std::exp(
-                    -(rimDistance * rimDistance) / (2.0f * 0.035f * 0.035f));
+                    -(rimDistance * rimDistance) / (2.0f * rimWidth * rimWidth));
                 const float craterBasin = volcanicRadius < 0.205f
                     ? 1.05f * (1.0f - smooth(std::clamp(volcanicRadius / 0.205f,
                                                         0.0f, 1.0f)))
@@ -832,8 +836,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                                            0xffffu) / 65535.0f * 0.16f;
                     const float sx = volcanicX - std::cos(spireAngle) * spireRadius;
                     const float sz = volcanicZ - std::sin(spireAngle) * spireRadius;
-                    const float width = 0.055f +
-                        static_cast<float>(spire % 3) * 0.008f;
+                    const float width = std::max(
+                        0.055f + static_cast<float>(spire % 3) * 0.008f,
+                        featureCellWidth);
                     spires += (1.15f + 0.18f * static_cast<float>(spire % 3)) *
                         std::exp(-(sx * sx + sz * sz) / (2.0f * width * width));
                 }
@@ -841,8 +846,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 const float ruggedness = fractalNoise(
                     volcanicX * 9.0f + 31.0f, volcanicZ * 9.0f - 23.0f,
                     seed ^ 0xbb67ae85u);
+                const float volcanicRelief = broadVolcano + calderaRim +
+                    spires - craterBasin;
                 terrainHeight = std::max(0.0f,
-                    broadVolcano + calderaRim + spires - craterBasin +
+                    0.28f + volcanicRelief * (settings.mountainStrength / 8.0f) +
                     ruggedness * 0.16f * settings.surfaceRoughness);
             }
             // Heightmap elevations use the same absolute datum as the water plane.
