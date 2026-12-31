@@ -38,8 +38,10 @@ constexpr int kSamples = 129;
 float verticalScaleMeters(const world::Heightmap& map) {
     return map.cellSize();
 }
-float seaLevelMeters(const world::Heightmap& map) {
-    return 0.35f * verticalScaleMeters(map);
+float seaLevelMeters(const world::Heightmap&) {
+    // Keep the water datum physically meaningful at every map scale.
+    // Land relief scales with island size; ocean depth and sea level do not.
+    return 11.2f;
 }
 
 struct IslandSettings {
