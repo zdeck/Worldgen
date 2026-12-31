@@ -1402,7 +1402,13 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                         const float lateralFade = lateral == 1 ? 1.0f : 0.45f;
                         const float rise = bankRise * segmentFade * lateralFade;
                         if (!flow.ocean[target] && heights[target] > seaLevelMeters(map)) {
-                            bankDeposits[target] = std::max(bankDeposits[target], rise);
+                            // Treat the deposit as a target bank elevation,
+                            // not an additive layer, so repeated drainage
+                            // passes do not keep raising the same bank.
+                            const float requiredRise = std::max(
+                                0.0f, seaLevelMeters(map) + rise - heights[target]);
+                            bankDeposits[target] = std::max(
+                                bankDeposits[target], requiredRise);
                         }
                     }
                 }
