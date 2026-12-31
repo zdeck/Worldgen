@@ -54,8 +54,8 @@ struct IslandSettings {
     float mountainStrength = 8.0f;
     float surfaceRoughness = 1.0f;
     int layoutStyle = 0; // 0 balanced, 1 chain, 2 clustered, 3 scattered
-    int islandType = 0; // 0 standard, 1 lagoon atoll
-    int satelliteType = 0; // 0 standard, 1 low island, 2 lagoon atoll
+    int islandType = 0; // 0 standard, 1 atoll, 2 volcanic, 3 glacial, 4 mesa, 5 raised coral
+    int satelliteType = 0; // 0 standard, 1 low, 2 atoll, 3 volcanic, 4 glacial, 5 mesa, 6 raised coral
 };
 
 struct ClimateSettings {
@@ -340,7 +340,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     float mainCenterX = 0.0f;
     float mainCenterZ = 0.0f;
     const int mainIslandShapeType = settings.islandType == 1 ? 2 :
-                                    (settings.islandType == 2 ? 3 : 0);
+                                    settings.islandType == 2 ? 3 :
+                                    settings.islandType == 3 ? 4 :
+                                    settings.islandType == 4 ? 5 :
+                                    settings.islandType == 5 ? 6 : 0;
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
                        mixBits(seed ^ 0x3c6ef372u), mainIslandShapeType});
 
@@ -695,6 +698,33 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     }
                     islandMask *= innerLand * inlet;
                 }
+                if (island.type == 4) {
+                    // Fjords are broad, coast-connected glacial valleys. Their
+                    // radial corridors cut through the coastline, widening
+                    // toward the sea rather than forming isolated inland grooves.
+                    const int fjordCount = 3 +
+                        static_cast<int>(mixBits(island.coastSeed ^ 0x51ed270bu) % 3u);
+                    float fjordCut = 0.0f;
+                    for (int fjord = 0; fjord < fjordCount; ++fjord) {
+                        const std::uint32_t fjordSalt =
+                            0x9e3779b9u * static_cast<std::uint32_t>(fjord + 1);
+                        const float fjordAngle =
+                            static_cast<float>(mixBits(island.coastSeed ^ fjordSalt) & 0x00ffffffu) /
+                            16777215.0f * 6.2831853f;
+                        const float angleDelta = std::abs(std::remainder(
+                            angle - fjordAngle, 6.2831853f));
+                        const float halfWidth = 0.075f +
+                            static_cast<float>(mixBits(island.coastSeed ^ (fjordSalt + 19u)) &
+                                               0xffffu) / 65535.0f * 0.045f;
+                        const float channel = 1.0f - smooth(std::clamp(
+                            (angleDelta - halfWidth) / 0.075f, 0.0f, 1.0f));
+                        fjordCut = std::max(fjordCut, channel);
+                    }
+                    const float inlandReach = smooth(std::clamp(
+                        (radial / std::max(island.radius, 0.001f) - 0.12f) / 0.24f,
+                        0.0f, 1.0f));
+                    islandMask *= 1.0f - 0.985f * fjordCut * inlandReach;
+                }
                 if (islandMask > mask) {
                     mask = islandMask;
                     dominantIslandType = island.type;
@@ -790,6 +820,93 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 terrainHeight = std::max(0.0f,
                     0.72f + broad * 0.16f +
                     detail * (0.07f * settings.surfaceRoughness));
+            } else if (dominantIslandType == 4) {
+                // Glacial terrain is defined by broad U-shaped valleys and
+                // the long ridges left between them. Use the same seeded
+                // fjord bearings as the coastline cuts so valleys connect
+                // continuously from the interior to the ocean.
+                const float gx = dx - dominantIslandCenterX;
+                const float gz = dz - dominantIslandCenterZ;
+                const float glacialRadius = std::sqrt(gx * gx + gz * gz) /
+                    std::max(dominantIslandRadius, 0.001f);
+                const int fjordCount = 3 +
+                    static_cast<int>(mixBits(seed ^ 0x51ed270bu) % 3u);
+                float valleyField = 0.0f;
+                for (int fjord = 0; fjord < fjordCount; ++fjord) {
+                    const std::uint32_t fjordSalt =
+                        0x9e3779b9u * static_cast<std::uint32_t>(fjord + 1);
+                    const float fjordAngle =
+                        static_cast<float>(mixBits(seed ^ fjordSalt) & 0x00ffffffu) /
+                        16777215.0f * 6.2831853f;
+                    const float along = gx * std::cos(fjordAngle) +
+                                        gz * std::sin(fjordAngle);
+                    const float across = std::abs(-gx * std::sin(fjordAngle) +
+                                                   gz * std::cos(fjordAngle));
+                    const float halfWidth = dominantIslandRadius *
+                        (0.065f + 0.025f * std::clamp(along / dominantIslandRadius, 0.0f, 1.0f));
+                    const float valleyFloor = 1.0f - smooth(std::clamp(
+                        (across - halfWidth) / (dominantIslandRadius * 0.075f),
+                        0.0f, 1.0f));
+                    const float endTaper = smooth(std::clamp(
+                        (along / dominantIslandRadius + 0.08f) / 0.24f, 0.0f, 1.0f));
+                    valleyField = std::max(valleyField, valleyFloor * endTaper);
+                }
+                const float glacialNoise = fractalNoise(
+                    gx * 8.0f + 23.0f, gz * 8.0f - 17.0f, seed ^ 0x3c6ef372u);
+                const float ridgeNoise = std::abs(fractalNoise(
+                    gx * 3.2f - 11.0f, gz * 3.2f + 29.0f, seed ^ 0xa54ff53au));
+                const float highlandCore = std::clamp(1.0f - glacialRadius * 0.72f,
+                                                       0.0f, 1.0f);
+                terrainHeight = std::max(0.0f,
+                    1.55f + highlandCore * 1.05f + ridgeNoise * 1.15f +
+                    glacialNoise * 0.12f * settings.surfaceRoughness -
+                    valleyField * 1.65f);
+            } else if (dominantIslandType == 5 || dominantIslandType == 6) {
+                // Mesa and raised-coral islands share a raised plateau base;
+                // their erosion signatures differ below without duplicating
+                // the plateau/coastal-escarpment construction.
+                const float plateauX = (dx - dominantIslandCenterX) /
+                                       std::max(dominantIslandRadius, 0.001f);
+                const float plateauZ = (dz - dominantIslandCenterZ) /
+                                       std::max(dominantIslandRadius, 0.001f);
+                const float plateauRadius = std::sqrt(
+                    plateauX * plateauX + plateauZ * plateauZ);
+                const float edgeNoise = fractalNoise(
+                    plateauX * 4.0f + 7.0f, plateauZ * 4.0f - 13.0f,
+                    seed ^ 0x1b873593u);
+                const float edgeRadius = dominantIslandType == 5
+                    ? 0.76f + edgeNoise * 0.075f
+                    : 0.88f + edgeNoise * 0.035f;
+                const float escarpment = smooth(std::clamp(
+                    (edgeRadius - plateauRadius) / 0.095f, 0.0f, 1.0f));
+                const float plateauNoise = fractalNoise(
+                    plateauX * 2.0f + 31.0f, plateauZ * 2.0f + 5.0f,
+                    seed ^ 0x85ebca6bu);
+                float erosion = 0.0f;
+                if (dominantIslandType == 5) {
+                    // Mesa: stronger radial gullies and broken plateau margins
+                    // leave isolated buttes and irregular high tablelands.
+                    const float gullyNoise = fractalNoise(
+                        plateauX * 5.5f + 19.0f, plateauZ * 5.5f - 3.0f,
+                        seed ^ 0xc2b2ae35u);
+                    erosion = std::max(0.0f, gullyNoise - 0.28f) * 1.15f;
+                    terrainHeight = std::max(0.0f,
+                        (2.75f + plateauNoise * 0.16f +
+                         gullyNoise * 0.10f * settings.surfaceRoughness) * escarpment -
+                        erosion * escarpment);
+                } else {
+                    // Raised coral: a more continuous, gently uneven limestone
+                    // table with scattered solution depressions and a steeper,
+                    // more coherent coastal escarpment.
+                    const float karstNoise = fractalNoise(
+                        plateauX * 7.0f + 41.0f, plateauZ * 7.0f - 27.0f,
+                        seed ^ 0x27d4eb2du);
+                    const float sinkholes = std::max(0.0f, 0.22f - karstNoise) * 1.5f;
+                    terrainHeight = std::max(0.0f,
+                        (2.45f + plateauNoise * 0.10f +
+                         karstNoise * 0.055f * settings.surfaceRoughness -
+                         sinkholes) * escarpment);
+                }
             } else if (dominantIslandType == 3) {
                 // Volcanic islands use a dedicated caldera-and-spire profile
                 // rather than the ordinary mountain-range geology.
@@ -2101,13 +2218,13 @@ protected:
         ImGui::TextDisabled("Smaller values produce a more compact main island");
 
         ImGui::Text("ISLAND TYPE");
-        const char* islandTypes[] = {"Standard island", "Lagoon / atoll", "Volcanic"};
+        const char* islandTypes[] = {"Standard island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa", "Raised coral"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##island_type", &m_settings.islandType,
                      islandTypes, IM_ARRAYSIZE(islandTypes));
-        ImGui::TextDisabled("Atolls have variable-width grassy rims; volcanic islands have calderas and steep spires.");
+        ImGui::TextDisabled("Glacial islands have fjords; mesa and raised coral share a plateau base with different erosion.");
         ImGui::Text("SATELLITE ISLAND TYPE");
-        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll", "Volcanic"};
+        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll", "Volcanic", "Glacial / fjord", "Mesa", "Raised coral"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##satellite_type", &m_settings.satelliteType,
                      satelliteTypes, IM_ARRAYSIZE(satelliteTypes));
@@ -2556,18 +2673,33 @@ private:
                     readHeights(makeIsland(1337u, volcanicMain)))
                     throw std::runtime_error("Volcanic main-island type does not affect terrain.");
 
+                for (int type = 3; type <= 5; ++type) {
+                    IslandSettings profileMain = standardMain;
+                    profileMain.islandType = type;
+                    if (readHeights(makeIsland(1337u, standardMain)) ==
+                        readHeights(makeIsland(1337u, profileMain)))
+                        throw std::runtime_error("A new main-island profile does not affect terrain.");
+                }
+
                 IslandSettings standardSatellites{};
                 IslandSettings volcanicSatellites = standardSatellites;
                 volcanicSatellites.satelliteType = 3;
                 if (readHeights(makeIsland(1337u, standardSatellites)) ==
                     readHeights(makeIsland(1337u, volcanicSatellites)))
                     throw std::runtime_error("Volcanic satellite type does not affect terrain.");
+                for (int type = 4; type <= 6; ++type) {
+                    IslandSettings profileSatellites = standardSatellites;
+                    profileSatellites.satelliteType = type;
+                    if (readHeights(makeIsland(1337u, standardSatellites)) ==
+                        readHeights(makeIsland(1337u, profileSatellites)))
+                        throw std::runtime_error("A new satellite-island profile does not affect terrain.");
+                }
             }
 
             // Vertical relief scales with horizontal island scale. After
             // dividing by cell size, the same seed and settings must retain
             // the same normalized profile at the smallest and largest maps.
-            for (const int islandType : {0, 1, 2}) {
+            for (const int islandType : {0, 1, 2, 3, 4, 5}) {
                 IslandSettings compact{};
                 compact.worldSizeMeters = 128.0f;
                 compact.satelliteCount = 0;
@@ -2790,7 +2922,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.10";
+            document["generator_version"] = "1.9.0";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2852,7 +2984,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.8.10" ||
+                    candidate.at("generator_version") != "1.9.0" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
