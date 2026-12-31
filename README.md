@@ -2,10 +2,10 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.9.6 — continuous river outlets and restrained deltas
+## Current version: 1.9.7 — gradual river outlets and bank expansion
 
-- Extends submerged river channels beyond their original ocean outlet along the final land-channel bearing, rather than following unstable ocean-floor D8 receivers.
-- Limits delta deposition to the strongest nearby outlet and uses shorter, narrower, lower-relief lobes to prevent overlapping triangular deposits.
+- Ramps submerged river channels down over five samples instead of cutting to full depth at the waterline.
+- Removes scattered low-gradient sediment deposits and offshore delta fans; sediment now gently expands the banks along the final few cells of each qualifying river outlet.
 
 ## Previous version: 1.8.6 — 1:1 submerged coastal skirt
 
