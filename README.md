@@ -2,7 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.4 — fixed sea-level datum
+## Current version: 1.8.5 — land relief above fixed sea level
+
+- Places generated land elevations above the fixed 11.2 m sea-level datum, while retaining island-size-scaled relief.
+- Ocean cells remain below the water datum; the existing metre-based bathymetry depth curve remains unchanged.
+- Updates the proportional-profile validation to compare land relief relative to sea level.
 
 - Keeps landform elevation, beaches, and erosion features proportional to island footprint.
 - Restores a fixed 11.2 m sea-level datum at all map widths, rather than scaling the waterline to 0.35 m on a 128 m map.
