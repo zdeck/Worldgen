@@ -2929,8 +2929,8 @@ private:
                                 [](float value) { return std::isfinite(value); }))
                             throw std::runtime_error("River valley shaping is not deterministic or produced invalid heights.");
 
-                        // Delta deposition must be deterministic and extend land
-                        // at real D8 river mouths rather than stamping inland fans.
+                        // Outlet-bank deposition must be deterministic and
+                        // remain on land beside qualifying D8 river mouths.
                         auto sedimentA = firstMap;
                         auto sedimentB = repeatedMap;
                         applyDrainageSedimentDeposits(sedimentA);
@@ -2940,25 +2940,28 @@ private:
                         if (sedimentHeightsA != sedimentHeightsB ||
                             !std::all_of(sedimentHeightsA.begin(), sedimentHeightsA.end(),
                                 [](float value) { return std::isfinite(value); }))
-                            throw std::runtime_error("River-mouth delta deposition is not deterministic or produced invalid heights.");
+                            throw std::runtime_error("Outlet-bank deposition is not deterministic or produced invalid heights.");
                         std::size_t qualifyingMouths = 0;
-                        std::size_t extendedOceanSamples = 0;
-                        float maximumDeltaRise = 0.0f;
+                        std::size_t raisedBankSamples = 0;
+                        float maximumBankRise = 0.0f;
                         for (std::size_t i = 0; i < heights.size(); ++i) {
                             if (!flow.ocean[i] && flow.streamAccumulation[i] >= 24.0f &&
                                 flow.receiver[i] < heights.size() && flow.ocean[flow.receiver[i]])
                                 ++qualifyingMouths;
-                            if (flow.ocean[i] && heights[i] <= seaLevelMeters(firstMap) &&
-                                sedimentHeightsA[i] > seaLevelMeters(firstMap)) {
-                                ++extendedOceanSamples;
-                                maximumDeltaRise = std::max(maximumDeltaRise,
-                                    sedimentHeightsA[i] - seaLevelMeters(firstMap));
+                            if (!flow.ocean[i] && heights[i] > seaLevelMeters(firstMap) &&
+                                sedimentHeightsA[i] > heights[i]) {
+                                ++raisedBankSamples;
+                                maximumBankRise = std::max(maximumBankRise,
+                                    sedimentHeightsA[i] - heights[i]);
                             }
+                            if (flow.ocean[i] &&
+                                sedimentHeightsA[i] > heights[i] + 0.0001f)
+                                throw std::runtime_error("Outlet-bank deposition unexpectedly raised the ocean floor.");
                         }
                         if (qualifyingMouths > 0 &&
-                            (extendedOceanSamples < 3 ||
-                             maximumDeltaRise < firstMap.cellSize() * 0.05f))
-                            throw std::runtime_error("Qualifying river mouths did not create a visible, restrained multi-sample delta.");
+                            (raisedBankSamples < 2 ||
+                             maximumBankRise < firstMap.cellSize() * 0.01f))
+                            throw std::runtime_error("Qualifying river mouths did not produce visible landward bank expansion.");
 
                         // Verify actual erosion behaviour, not just repeatability.
                         // Drainage may lower land and ocean cells, but must never
