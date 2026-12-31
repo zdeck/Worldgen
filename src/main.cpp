@@ -1609,9 +1609,79 @@ std::vector<std::uint8_t> makeRainfallTexture(
     return pixels;
 }
 
+// Intersect the exact two-triangle cell surface built by Crease's
+// buildTerrainChunkMesh(). This intentionally does not call Heightmap::heightAt(),
+// whose bilinear surface differs from the rendered triangle mesh.
+bool intersectRayTriangle(const glm::vec3& origin, const glm::vec3& direction,
+                          const glm::vec3& a, const glm::vec3& b, const glm::vec3& c,
+                          float& outDistance) {
+    constexpr float epsilon = 1.0e-7f;
+    const glm::vec3 edge1 = b - a;
+    const glm::vec3 edge2 = c - a;
+    const glm::vec3 p = glm::cross(direction, edge2);
+    const float determinant = glm::dot(edge1, p);
+    if (std::abs(determinant) < epsilon) return false;
+
+    const float inverseDeterminant = 1.0f / determinant;
+    const glm::vec3 fromA = origin - a;
+    const float u = glm::dot(fromA, p) * inverseDeterminant;
+    if (u < -epsilon || u > 1.0f + epsilon) return false;
+
+    const glm::vec3 q = glm::cross(fromA, edge1);
+    const float v = glm::dot(direction, q) * inverseDeterminant;
+    if (v < -epsilon || u + v > 1.0f + epsilon) return false;
+
+    const float distance = glm::dot(edge2, q) * inverseDeterminant;
+    if (distance < 0.0f) return false;
+    outDistance = distance;
+    return true;
+}
+
+bool intersectRenderedTerrain(const world::Heightmap& heightmap,
+                              const glm::vec3& rayOrigin,
+                              const glm::vec3& rayDirection,
+                              glm::vec3& outPosition) {
+    float nearestDistance = std::numeric_limits<float>::max();
+    bool found = false;
+    const float cellSize = heightmap.cellSize();
+
+    // Match Crease's mesh indices exactly:
+    // (i01, i11, i10), then (i01, i10, i00), counter-clockwise from above.
+    // The grid is only 128 x 128 cells, so testing every cell is inexpensive
+    // for an occasional editor click and avoids a second, approximate surface.
+    for (int z = 0; z < heightmap.cellsZ(); ++z) {
+        const float z0 = static_cast<float>(z) * cellSize;
+        const float z1 = z0 + cellSize;
+        for (int x = 0; x < heightmap.cellsX(); ++x) {
+            const float x0 = static_cast<float>(x) * cellSize;
+            const float x1 = x0 + cellSize;
+            const glm::vec3 v00{x0, heightmap.sample(x, z), z0};
+            const glm::vec3 v10{x1, heightmap.sample(x + 1, z), z0};
+            const glm::vec3 v01{x0, heightmap.sample(x, z + 1), z1};
+            const glm::vec3 v11{x1, heightmap.sample(x + 1, z + 1), z1};
+
+            float distance = 0.0f;
+            if (intersectRayTriangle(rayOrigin, rayDirection, v01, v11, v10, distance) &&
+                distance < nearestDistance) {
+                nearestDistance = distance;
+                found = true;
+            }
+            if (intersectRayTriangle(rayOrigin, rayDirection, v01, v10, v00, distance) &&
+                distance < nearestDistance) {
+                nearestDistance = distance;
+                found = true;
+            }
+        }
+    }
+
+    if (!found) return false;
+    outPosition = rayOrigin + rayDirection * nearestDistance;
+    return true;
+}
+
 class WorldgenApp final : public Application {
 public:
-    WorldgenApp() : Application({.window = {.title = "Worldgen 1.8.0", .width = 1440, .height = 900}}) {}
+    WorldgenApp() : Application({.window = {.title = "Worldgen 1.8.1", .width = 1440, .height = 900}}) {}
 
 protected:
     void onStart() override {
@@ -1741,10 +1811,10 @@ protected:
             m_target -= forward * (delta.y * scale * 1.35f);
         }
 
-        // A left click in the viewport samples the terrain surface. Construct
-        // an orthographic camera ray, then iteratively intersect the heightmap.
-        // Keep the last attempted ray position even on failure so the overlay
-        // can show where the current intersection process stopped.
+        // Construct the orthographic ray from the same camera basis and viewport
+        // used for rendering, then find the nearest intersection with Crease's
+        // actual terrain triangles. This prevents the ray from jumping through
+        // a ridge to a lower surface behind it.
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
             !ImGui::GetIO().WantCaptureMouse) {
             const ImVec2 mouse = ImGui::GetMousePos();
@@ -1767,26 +1837,14 @@ protected:
                 Entity terrain = terrainEntity();
                 if (terrain.valid() && terrain.has<TerrainComponent>()) {
                     const auto& heightmap = terrain.get<TerrainComponent>().heightmap;
-                    float rayDistance = rayDirection.y < -0.0001f
-                        ? (0.0f - rayOrigin.y) / rayDirection.y : -1.0f;
-                    for (int iteration = 0; iteration < 8 && rayDistance >= 0.0f; ++iteration) {
-                        const glm::vec3 point = rayOrigin + rayDirection * rayDistance;
-                        m_probeMarkerPosition = point;
-                        if (point.x < 0.0f || point.z < 0.0f ||
-                            point.x > heightmap.cellsX() * heightmap.cellSize() ||
-                            point.z > heightmap.cellsZ() * heightmap.cellSize()) break;
-                        const float surface = heightmap.heightAt(glm::vec3(point.x, 0.0f, point.z));
-                        const float nextDistance = (surface - rayOrigin.y) / rayDirection.y;
-                        if (std::abs(nextDistance - rayDistance) < 0.02f) {
-                            m_sampledElevation = surface;
-                            m_sampledX = point.x;
-                            m_sampledZ = point.z;
-                            m_hasElevationSample = true;
-                            m_probeMarkerPosition = glm::vec3(point.x, surface, point.z);
-                            m_probeHit = true;
-                            break;
-                        }
-                        rayDistance = nextDistance;
+                    glm::vec3 hitPosition{0.0f};
+                    if (intersectRenderedTerrain(heightmap, rayOrigin, rayDirection, hitPosition)) {
+                        m_sampledElevation = hitPosition.y;
+                        m_sampledX = hitPosition.x;
+                        m_sampledZ = hitPosition.z;
+                        m_hasElevationSample = true;
+                        m_probeMarkerPosition = hitPosition;
+                        m_probeHit = true;
                     }
                 }
             }
@@ -2496,7 +2554,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.0";
+            document["generator_version"] = "1.8.1";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2557,7 +2615,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.8.0" ||
+                    candidate.at("generator_version") != "1.8.1" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
