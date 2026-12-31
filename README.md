@@ -2,7 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.2 — scale-independent physical elevation
+## Current version: 1.8.3 — island-scale vertical relief
+
+- Restores vertical terrain scaling with map cell size so mountains, hills, beaches, and erosion features scale with the island footprint instead of remaining 4 km tall on small maps.
+- Sea-level classification and shoreline/elevation colour thresholds follow the same landform scale.
+- Ocean-floor depth remains generated independently in metres; the nearshore depth profile is not multiplied by map cell size.
+- Replaces the previous fixed-height validation with a proportional-profile check: the same seed and island type must retain the same normalized elevation profile at 128 m and 4,096 m widths.
 
 - Decouples vertical terrain dimensions from horizontal map cell size. The established 4,096 m terrain profile is now used as the fixed physical-height reference at every supported world width.
 - Keeps the 11.2 m sea-level datum and the existing metre-based offshore bathymetry profile, including the 8 m nearshore shelf depth.
@@ -14,6 +19,11 @@ A standalone procedural geography generator built on Crease. Worldgen owns the g
 - The probe now selects the first visible terrain surface along the camera ray, including steep slopes and ridge silhouettes, instead of potentially jumping through a ridge to terrain behind it.
 - Adds deterministic validation checks for flat ground, a steep plane, and first-hit selection on a ridge.
 - Leaves terrain generation, shoreline classification, ocean depth, and vertical scaling unchanged.
+
+## Previous version: 1.8.2 — fixed vertical terrain reference
+
+- Temporarily made landform heights independent of world width. This was superseded in 1.8.3 because it made mountains disproportionately tall on small maps.
+- Kept bathymetry depth in metres.
 
 ## Previous version: 1.8.1 — rendered-surface elevation probe
 
