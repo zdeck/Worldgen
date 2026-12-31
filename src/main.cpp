@@ -782,7 +782,12 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     0.72f + broad * 0.16f +
                     detail * (0.07f * settings.surfaceRoughness));
             }
-            const float elevation = mask * terrainHeight * verticalScaleMeters(map);
+            // Heightmap elevations use the same absolute datum as the water plane.
+            // Keep the shoreline at sea level while scaling land relief with
+            // island size; ocean cells remain below the water datum.
+            const float elevation = mask > 0.0f
+                ? seaLevelMeters(map) + mask * terrainHeight * verticalScaleMeters(map)
+                : 0.0f;
             map.setSample(x, z, elevation);
         }
     }
@@ -2411,9 +2416,13 @@ private:
                 const auto compactHeights = readHeights(compactMap);
                 const auto expansiveHeights = readHeights(expansiveMap);
                 for (std::size_t i = 0; i < compactHeights.size(); ++i) {
-                    const float compactNormalized = compactHeights[i] / compactMap.cellSize();
-                    const float expansiveNormalized = expansiveHeights[i] / expansiveMap.cellSize();
-                    if (std::abs(compactNormalized - expansiveNormalized) > 0.0001f)
+                    const float compactRelief = (compactHeights[i] > seaLevelMeters(compactMap)
+                        ? compactHeights[i] - seaLevelMeters(compactMap) : compactHeights[i]) /
+                        compactMap.cellSize();
+                    const float expansiveRelief = (expansiveHeights[i] > seaLevelMeters(expansiveMap)
+                        ? expansiveHeights[i] - seaLevelMeters(expansiveMap) : expansiveHeights[i]) /
+                        expansiveMap.cellSize();
+                    if (std::abs(compactRelief - expansiveRelief) > 0.0001f)
                         throw std::runtime_error(
                             "Vertical relief did not scale proportionally with world size.");
                 }
@@ -2618,7 +2627,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.3";
+            document["generator_version"] = "1.8.5";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
