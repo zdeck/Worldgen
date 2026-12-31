@@ -2,10 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.0 — click-to-sample elevation
+## Current version: 1.8.1 — rendered-surface elevation probe
 
-- Adds a map elevation probe: left-click the terrain to display sampled elevation in metres and its X/Z map coordinates.
-- Leaves terrain generation and the 1.7.4 sandy shoreline classification unchanged.
+- Replaces the probe's iterative bilinear-height intersection with nearest-hit ray intersection against the exact two triangles used by Crease's terrain mesh.
+- The probe now selects the first visible terrain surface along the camera ray, including steep slopes and ridge silhouettes, instead of potentially jumping through a ridge to terrain behind it.
+- Adds deterministic validation checks for flat ground, a steep plane, and first-hit selection on a ridge.
+- Leaves terrain generation, shoreline classification, ocean depth, and vertical scaling unchanged.
 
 ## Previous version: 1.7.4 — broader sandy atoll beaches
 
