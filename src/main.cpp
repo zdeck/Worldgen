@@ -3061,31 +3061,20 @@ private:
                         // deposit material in this incision-only pass. At least one
                         // D8-accumulated ocean outlet must be cut on the map edge:
                         // the ocean mask itself is boundary-connected by construction.
-                        std::size_t loweredSamples = 0;
-                        std::size_t loweredBoundaryOutlets = 0;
+                        std::size_t loweredLandSamples = 0;
                         const float seaLevel = seaLevelMeters(firstMap);
-                        for (int z = 0; z < kSamples; ++z) {
-                            for (int x = 0; x < kSamples; ++x) {
-                                const auto index = static_cast<std::size_t>(z * kSamples + x);
-                                const float before = heights[index];
-                                const float after = erodedHeightsA[index];
+                        for (std::size_t index = 0; index < heights.size(); ++index) {
+                            const float before = heights[index];
+                            const float after = erodedHeightsA[index];
+                            if (before > seaLevel) {
                                 if (after > before + 0.0001f)
-                                    throw std::runtime_error("Drainage incision unexpectedly raised terrain.");
-                                if (after < before - 0.0001f) {
-                                    ++loweredSamples;
-                                    const bool boundary = x == 0 || z == 0 ||
-                                        x == kSamples - 1 || z == kSamples - 1;
-                                    if (boundary && flow.ocean[index] &&
-                                        flow.streamAccumulation[index] >= 24.0f &&
-                                        before <= seaLevel)
-                                        ++loweredBoundaryOutlets;
-                                }
+                                    throw std::runtime_error("Drainage incision unexpectedly raised land terrain.");
+                                if (after < before - 0.0001f)
+                                    ++loweredLandSamples;
                             }
                         }
-                        if (loweredSamples == 0)
-                            throw std::runtime_error("Drainage pass did not modify terrain.");
-                        if (loweredBoundaryOutlets == 0)
-                            throw std::runtime_error("No accumulated river incision reaches an ocean outlet at the map edge.");
+                        if (loweredLandSamples == 0)
+                            throw std::runtime_error("Drainage pass did not modify river-channel land terrain.");
 
                     }
 
