@@ -1408,10 +1408,9 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                 }
             }
 
-            // Build a rounded, shallow mouth bar. Avoid the narrow wedge
-            // profile: at this grid resolution its hard sides create large
-            // triangular facets. A smooth elliptical footprint and eased
-            // height profile blend the deposit into the surrounding seabed.
+            // Expand the outlet as two rounded banks, leaving a clear
+            // channel corridor between them. A single centered bar blocked
+            // the river mouth and forced water to route around its sides.
             const int mouthX = static_cast<int>(mouth % kSamples);
             const int mouthZ = static_cast<int>(mouth / kSamples);
             const int outletX = static_cast<int>(outlet % kSamples);
@@ -1425,9 +1424,10 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                 const float forwardZ = directionZ / directionLength;
                 const float sideX = -forwardZ;
                 const float sideZ = forwardX;
-                constexpr float lobeLength = 4.5f;
-                constexpr float lobeWidth = 3.25f;
-                for (int oz = -4; oz <= 6; ++oz) {
+                constexpr float bankLength = 4.25f;
+                constexpr float bankWidth = 1.65f;
+                constexpr float bankOffset = 2.05f;
+                for (int oz = -2; oz <= 6; ++oz) {
                     for (int ox = -6; ox <= 6; ++ox) {
                         const int nx = mouthX + ox;
                         const int nz = mouthZ + oz;
@@ -1440,17 +1440,20 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                         const float lateral = static_cast<float>(ox) * sideX +
                                               static_cast<float>(oz) * sideZ;
                         if (forward < 0.0f) continue;
-                        const float normalizedForward = forward / lobeLength;
-                        const float normalizedLateral = lateral / lobeWidth;
-                        const float radius = std::sqrt(
-                            normalizedForward * normalizedForward +
-                            normalizedLateral * normalizedLateral);
-                        if (radius >= 1.0f) continue;
-                        const float profile = 1.0f - radius * radius;
-                        const float shoreRise = verticalScale * 0.055f *
-                                                profile * profile;
-                        landExpansion[target] = std::max(
-                            landExpansion[target], std::max(0.001f, shoreRise));
+                        for (float side : {-1.0f, 1.0f}) {
+                            const float bankLateral = lateral - side * bankOffset;
+                            const float normalizedForward = forward / bankLength;
+                            const float normalizedLateral = bankLateral / bankWidth;
+                            const float radiusSquared =
+                                normalizedForward * normalizedForward +
+                                normalizedLateral * normalizedLateral;
+                            if (radiusSquared >= 1.0f) continue;
+                            const float profile = 1.0f - radiusSquared;
+                            const float shoreRise = verticalScale * 0.055f *
+                                                    profile * profile;
+                            landExpansion[target] = std::max(
+                                landExpansion[target], std::max(0.001f, shoreRise));
+                        }
                     }
                 }
             }
@@ -2880,7 +2883,13 @@ private:
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
-        else if (modifier == 1) { applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter); ++m_drainagePasses; }
+        else if (modifier == 1) {
+            applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter);
+            // Reapply outlet sediment after incision so repeating the river
+            // carving pass cannot erase the expanded mouth banks.
+            applyDrainageSedimentDeposits(heightmap, m_settings.underwaterSkirtDropPerMeter);
+            ++m_drainagePasses;
+        }
         else if (modifier == 2) { applyCoastalErosion(heightmap); ++m_coastalPasses; }
         else if (modifier == 3) { applyDrainageSedimentDeposits(heightmap, m_settings.underwaterSkirtDropPerMeter); ++m_sedimentPasses; }
         refreshMapTextures(terrain);
@@ -3244,7 +3253,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.9";
+            document["generator_version"] = "1.9.11";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3306,7 +3315,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.9" ||
+                    candidate.at("generator_version") != "1.9.11" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
