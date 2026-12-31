@@ -2,7 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.3 — island-scale vertical relief
+## Current version: 1.8.4 — fixed sea-level datum
+
+- Keeps landform elevation, beaches, and erosion features proportional to island footprint.
+- Restores a fixed 11.2 m sea-level datum at all map widths, rather than scaling the waterline to 0.35 m on a 128 m map.
+- Keeps the existing metre-based bathymetry depth curve, including the 8 m nearshore shelf, independent of island scale.
 
 - Restores vertical terrain scaling with map cell size so mountains, hills, beaches, and erosion features scale with the island footprint instead of remaining 4 km tall on small maps.
 - Sea-level classification and shoreline/elevation colour thresholds follow the same landform scale.
