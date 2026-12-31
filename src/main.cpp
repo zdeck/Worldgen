@@ -724,7 +724,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     const float inlandReach = smooth(std::clamp(
                         (radial / std::max(island.radius, 0.001f) - 0.12f) / 0.24f,
                         0.0f, 1.0f));
-                    islandMask *= 1.0f - 0.985f * fjordCut * inlandReach;
+                    islandMask *= 1.0f - fjordCut * inlandReach;
                 }
                 if (islandMask > mask) {
                     mask = islandMask;
