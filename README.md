@@ -2,11 +2,11 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.9.12 — carve through deposited outlet banks
+## Current version: 1.9.13 — softer drainage cuts and stronger coastal retreat
 
-- Applies outlet-bank sediment before drainage incision, so the carving action no longer adds land after the channel has been carved.
-- The river channel is carved through the center of the two rounded outlet banks, retaining the open mouth while preserving the expanded sides.
-- Keeps the standalone sediment-deposit action available for testing deposition independently.
+- Reduces direct channel incision and narrows/shallowens the broader valley shoulder, limiting the amount of deposited outlet bank removed by drainage carving.
+- Strengthens coastal retreat on low-lying shoreline terrain so newly deposited banks respond more visibly to the separate coastal-erosion action.
+- Keeps drainage carving and sediment deposition as separate actions: only the sediment action expands land.
 
 ## Previous version: 1.9.11 — open river-mouth banks
 
