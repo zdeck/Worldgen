@@ -1319,9 +1319,9 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
     }
     for(std::size_t i=0;i<heights.size();++i) heights[i]+=deposits[i];
 
-    // Build small alluvial fans where a qualifying D8 channel actually enters
-    // the connected ocean. The receiver gives the mouth's outward direction;
-    // each fan widens offshore and tapers in elevation toward its distal edge.
+    // Add a restrained depositional lobe at each distinct river outlet.
+    // Keep only the strongest nearby mouth so adjacent shoreline cells from
+    // one river cannot stamp overlapping fans into a giant triangular island.
     const float cellSize = map.cellSize();
     const float seaLevel = seaLevelMeters(map);
     std::vector<float> deltaDeposits(heights.size(), 0.0f);
@@ -1333,44 +1333,66 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
                 !flow.ocean[outlet] || flow.streamAccumulation[mouth] < threshold)
                 continue;
 
-            const int ox = static_cast<int>(outlet % kSamples) - x;
-            const int oz = static_cast<int>(outlet / kSamples) - z;
-            const float directionLength = std::sqrt(static_cast<float>(ox * ox + oz * oz));
-            if (directionLength < 0.5f) continue;
-            const float dirX = static_cast<float>(ox) / directionLength;
-            const float dirZ = static_cast<float>(oz) / directionLength;
             const float discharge = std::log2(std::max(
                 flow.streamAccumulation[mouth] / threshold, 1.0f));
-            // Scale the fan to the native sample spacing so it becomes a
-            // visible coastline-forming landform rather than a sub-cell bump.
-            const int reach = 6 + static_cast<int>(std::clamp(discharge * 2.0f, 0.0f, 8.0f));
-            const float fanWidth = 1.5f + std::min(6.0f, discharge * 1.15f);
-            const float sedimentHeight = cellSize *
-                (0.32f + std::min(0.58f, discharge * 0.12f));
+            bool strongestNearbyMouth = true;
+            for (int oz = -2; oz <= 2 && strongestNearbyMouth; ++oz) {
+                for (int ox = -2; ox <= 2; ++ox) {
+                    if (ox == 0 && oz == 0) continue;
+                    const int nx = x + ox, nz = z + oz;
+                    if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
+                        continue;
+                    const auto nearby = static_cast<std::size_t>(nz * kSamples + nx);
+                    const auto nearbyOutlet = flow.receiver[nearby];
+                    if (flow.ocean[nearby] || nearbyOutlet >= heights.size() ||
+                        !flow.ocean[nearbyOutlet] ||
+                        flow.streamAccumulation[nearby] < threshold)
+                        continue;
+                    if (flow.streamAccumulation[nearby] > flow.streamAccumulation[mouth] ||
+                        (flow.streamAccumulation[nearby] == flow.streamAccumulation[mouth] &&
+                         nearby < mouth)) {
+                        strongestNearbyMouth = false;
+                        break;
+                    }
+                }
+            }
+            if (!strongestNearbyMouth) continue;
 
+            const int dirX = static_cast<int>(outlet % kSamples) - x;
+            const int dirZ = static_cast<int>(outlet / kSamples) - z;
+            if (dirX == 0 && dirZ == 0) continue;
+            const float dirLength = std::sqrt(static_cast<float>(dirX * dirX + dirZ * dirZ));
+            const float dirXf = static_cast<float>(dirX) / dirLength;
+            const float dirZf = static_cast<float>(dirZ) / dirLength;
+
+            // Short, low relief, rounded deposits extend the coast without
+            // building a broad fan. The strongest rise remains close to shore.
+            const int reach = 2 + static_cast<int>(std::min(2.0f, discharge));
+            const float halfWidth = 0.75f + 0.18f * std::min(discharge, 3.0f);
+            const float depositHeight = cellSize *
+                (0.075f + 0.025f * std::min(discharge, 3.0f));
             for (int step = 1; step <= reach; ++step) {
                 const float progress = static_cast<float>(step) /
                                        static_cast<float>(reach + 1);
-                const float centerX = static_cast<float>(x) + dirX * step;
-                const float centerZ = static_cast<float>(z) + dirZ * step;
-                const float halfWidth = fanWidth * (0.18f + 0.92f * progress) + 0.65f;
-                const int lateralLimit = static_cast<int>(std::ceil(halfWidth + 1.0f));
+                const float centerX = static_cast<float>(x) + dirXf * step;
+                const float centerZ = static_cast<float>(z) + dirZf * step;
+                const float longitudinalFade = 1.0f - 0.35f * progress;
+                const int lateralLimit = 2;
                 for (int lateral = -lateralLimit; lateral <= lateralLimit; ++lateral) {
                     const int nx = static_cast<int>(std::round(
-                        centerX - dirZ * static_cast<float>(lateral)));
+                        centerX - dirZf * static_cast<float>(lateral)));
                     const int nz = static_cast<int>(std::round(
-                        centerZ + dirX * static_cast<float>(lateral)));
+                        centerZ + dirXf * static_cast<float>(lateral)));
                     if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
                         continue;
                     const float lateralDistance = std::abs(static_cast<float>(lateral));
-                    if (lateralDistance > halfWidth + 0.25f) continue;
+                    if (lateralDistance > halfWidth + 0.35f) continue;
                     const auto target = static_cast<std::size_t>(nz * kSamples + nx);
                     if (!flow.ocean[target] || heights[target] > seaLevel) continue;
-                    const float lateralFade = 1.0f - lateralDistance /
-                        std::max(halfWidth + 0.5f, 0.5f);
-                    const float offshoreFade = 1.0f - 0.42f * progress;
-                    const float deposit = sedimentHeight *
-                        std::max(0.0f, lateralFade) * offshoreFade;
+                    const float lateralProfile = std::exp(
+                        -(lateralDistance * lateralDistance) /
+                        (2.0f * halfWidth * halfWidth));
+                    const float deposit = depositHeight * longitudinalFade * lateralProfile;
                     deltaDeposits[target] = std::max(deltaDeposits[target], deposit);
                 }
             }
@@ -1450,10 +1472,10 @@ void applyDrainageErosion(world::Heightmap& map) {
             heights[index] -= strongestCut;
         }
     }
-    // Continue each substantial river trunk beyond its mouth as a narrow
-    // submerged channel. Keep this confined to the D8 receiver path through
-    // connected ocean, with a soft one-to-two-cell shoulder, so the result is
-    // a navigable outlet rather than broad seabed erosion.
+    // Carry each substantial river outlet into the sea along the final
+    // land-channel bearing. Ocean receivers are not a reliable continuation:
+    // their bathymetric flow can terminate or turn sideways after a modifier
+    // pass. Extending the last D8 land segment preserves the original outlet.
     const float seaLevel = seaLevelMeters(map);
     std::vector<float> underwaterCuts(heights.size(), 0.0f);
     for (int z = 1; z < kSamples - 1; ++z) {
@@ -1462,23 +1484,27 @@ void applyDrainageErosion(world::Heightmap& map) {
             if (flowField.ocean[mouth] ||
                 flowField.streamAccumulation[mouth] < kValleyThreshold)
                 continue;
-            std::size_t current = flowField.receiver[mouth];
-            if (current >= heights.size() || !flowField.ocean[current]) continue;
+            const auto outlet = flowField.receiver[mouth];
+            if (outlet >= heights.size() || !flowField.ocean[outlet]) continue;
 
+            const int dirX = static_cast<int>(outlet % kSamples) - x;
+            const int dirZ = static_cast<int>(outlet / kSamples) - z;
+            if (dirX == 0 && dirZ == 0) continue;
             const float discharge = std::log2(std::max(
                 flowField.streamAccumulation[mouth] / kValleyThreshold, 1.0f));
-            const float channelWidth = 0.8f + 0.22f * std::min(discharge, 3.0f);
+            const float channelWidth = 0.8f + 0.12f * std::min(discharge, 3.0f);
             const int maxLength = 5 + static_cast<int>(std::min(discharge * 2.0f, 6.0f));
-            for (int step = 0; step < maxLength; ++step) {
-                if (current >= heights.size() || !flowField.ocean[current]) break;
-                const int cx = static_cast<int>(current % kSamples);
-                const int cz = static_cast<int>(current / kSamples);
+            for (int step = 1; step <= maxLength; ++step) {
+                const int cx = x + dirX * step;
+                const int cz = z + dirZ * step;
+                if (cx < 0 || cz < 0 || cx >= kSamples || cz >= kSamples) break;
+                const auto center = static_cast<std::size_t>(cz * kSamples + cx);
+                if (!flowField.ocean[center]) break;
                 const float longitudinalFade = 1.0f -
-                    0.45f * static_cast<float>(step) / static_cast<float>(maxLength);
+                    0.45f * static_cast<float>(step - 1) / static_cast<float>(maxLength);
                 const float targetDepth = 2.0f * longitudinalFade;
-                const int shoulder = 2;
-                for (int oz = -shoulder; oz <= shoulder; ++oz) {
-                    for (int ox = -shoulder; ox <= shoulder; ++ox) {
+                for (int oz = -2; oz <= 2; ++oz) {
+                    for (int ox = -2; ox <= 2; ++ox) {
                         const int nx = cx + ox;
                         const int nz = cz + oz;
                         if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples)
@@ -1488,13 +1514,10 @@ void applyDrainageErosion(world::Heightmap& map) {
                         const float distance = std::sqrt(static_cast<float>(ox * ox + oz * oz));
                         const float profile = std::exp(
                             -(distance * distance) / (2.0f * channelWidth * channelWidth));
-                        const float cutDepth = targetDepth * profile;
-                        underwaterCuts[sample] = std::max(underwaterCuts[sample], cutDepth);
+                        underwaterCuts[sample] = std::max(
+                            underwaterCuts[sample], targetDepth * profile);
                     }
                 }
-                const auto next = flowField.receiver[current];
-                if (next == current || next >= heights.size()) break;
-                current = next;
             }
         }
     }
@@ -3080,7 +3103,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.5";
+            document["generator_version"] = "1.9.6";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3142,7 +3165,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.5" ||
+                    candidate.at("generator_version") != "1.9.6" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
