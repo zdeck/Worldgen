@@ -2890,10 +2890,11 @@ private:
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
         else if (modifier == 1) {
-            applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter);
-            // Reapply outlet sediment after incision so repeating the river
-            // carving pass cannot erase the expanded mouth banks.
+            // Establish the outlet banks first, then carve the river through
+            // their center. The drainage-erosion action must not itself add
+            // land after its carving work is complete.
             applyDrainageSedimentDeposits(heightmap, m_settings.underwaterSkirtDropPerMeter);
+            applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter);
             ++m_drainagePasses;
         }
         else if (modifier == 2) { applyCoastalErosion(heightmap); ++m_coastalPasses; }
