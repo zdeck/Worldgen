@@ -47,6 +47,7 @@ float seaLevelMeters(const world::Heightmap&) {
 struct IslandSettings {
     float landmassSize = 0.62f;
     float worldSizeMeters = 4096.0f;
+    float underwaterSkirtDropPerMeter = 1.0f;
     int satelliteCount = 4;
     float satelliteSpacingMeters = 100.0f;
     float satelliteSize = 0.72f;
@@ -793,8 +794,8 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     }
 
     // Extend the terrain mesh below the waterline instead of leaving a vertical
-    // cut at the coastline. Every ocean sample is lowered by its horizontal
-    // distance to the nearest land sample: a 1:1 (45-degree) underwater skirt.
+    // cut at the coastline. The configured drop ratio controls vertical depth
+    // per horizontal metre from the nearest land sample.
     // This is mesh geometry only; bathymetry remains its separate depth field.
     {
         const int width = map.cellsX() + 1;
@@ -851,7 +852,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 const auto index = indexOf(x, z);
                 const float distance = std::isfinite(shoreDistance[index])
                     ? shoreDistance[index] : 0.0f;
-                map.setSample(x, z, sea - distance);
+                map.setSample(x, z, sea - distance * settings.underwaterSkirtDropPerMeter);
             }
         }
     }
@@ -2011,6 +2012,12 @@ protected:
         ImGui::SliderFloat("##world_size", &m_settings.worldSizeMeters, 128.0f, 4096.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
         ImGui::TextDisabled("World width and height; terrain elevation scales with island size");
 
+        ImGui::Text("UNDERWATER SKIRT SLOPE");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::SliderFloat("##underwater_skirt_slope", &m_settings.underwaterSkirtDropPerMeter,
+                           0.1f, 1.0f, "%.2f m drop / m");
+        ImGui::TextDisabled("Vertical drop per horizontal metre from the shoreline.");
+
         ImGui::Text("LANDMASS SIZE");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::SliderFloat("##landmass_size", &m_settings.landmassSize, 0.28f, 0.92f, "%.2f");
@@ -2691,7 +2698,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.5";
+            document["generator_version"] = "1.8.7";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2704,6 +2711,7 @@ private:
             };
             document["generation_settings"] = {
                 {"world_size_m", m_settings.worldSizeMeters},
+                {"underwater_skirt_drop_per_meter", m_settings.underwaterSkirtDropPerMeter},
                 {"landmass_size", m_settings.landmassSize},
                 {"satellite_count", m_settings.satelliteCount},
                 {"satellite_spacing_m", m_settings.satelliteSpacingMeters},
@@ -2752,7 +2760,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.8.1" ||
+                    candidate.at("generator_version") != "1.8.7" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
@@ -2836,6 +2844,7 @@ private:
         return m_seed != m_generatedSeed ||
                m_settings.landmassSize != m_generatedSettings.landmassSize ||
                m_settings.worldSizeMeters != m_generatedSettings.worldSizeMeters ||
+               m_settings.underwaterSkirtDropPerMeter != m_generatedSettings.underwaterSkirtDropPerMeter ||
                m_settings.satelliteCount != m_generatedSettings.satelliteCount ||
                m_settings.satelliteSpacingMeters != m_generatedSettings.satelliteSpacingMeters ||
                m_settings.satelliteSize != m_generatedSettings.satelliteSize ||
