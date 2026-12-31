@@ -1450,6 +1450,59 @@ void applyDrainageErosion(world::Heightmap& map) {
             heights[index] -= strongestCut;
         }
     }
+    // Continue each substantial river trunk beyond its mouth as a narrow
+    // submerged channel. Keep this confined to the D8 receiver path through
+    // connected ocean, with a soft one-to-two-cell shoulder, so the result is
+    // a navigable outlet rather than broad seabed erosion.
+    const float seaLevel = seaLevelMeters(map);
+    std::vector<float> underwaterCuts(heights.size(), 0.0f);
+    for (int z = 1; z < kSamples - 1; ++z) {
+        for (int x = 1; x < kSamples - 1; ++x) {
+            const auto mouth = static_cast<std::size_t>(z * kSamples + x);
+            if (flowField.ocean[mouth] ||
+                flowField.streamAccumulation[mouth] < kValleyThreshold)
+                continue;
+            std::size_t current = flowField.receiver[mouth];
+            if (current >= heights.size() || !flowField.ocean[current]) continue;
+
+            const float discharge = std::log2(std::max(
+                flowField.streamAccumulation[mouth] / kValleyThreshold, 1.0f));
+            const float channelWidth = 0.8f + 0.22f * std::min(discharge, 3.0f);
+            const int maxLength = 5 + static_cast<int>(std::min(discharge * 2.0f, 6.0f));
+            for (int step = 0; step < maxLength; ++step) {
+                if (current >= heights.size() || !flowField.ocean[current]) break;
+                const int cx = static_cast<int>(current % kSamples);
+                const int cz = static_cast<int>(current / kSamples);
+                const float longitudinalFade = 1.0f -
+                    0.45f * static_cast<float>(step) / static_cast<float>(maxLength);
+                const float targetDepth = 2.0f * longitudinalFade;
+                const int shoulder = 2;
+                for (int oz = -shoulder; oz <= shoulder; ++oz) {
+                    for (int ox = -shoulder; ox <= shoulder; ++ox) {
+                        const int nx = cx + ox;
+                        const int nz = cz + oz;
+                        if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples)
+                            continue;
+                        const auto sample = static_cast<std::size_t>(nz * kSamples + nx);
+                        if (!flowField.ocean[sample]) continue;
+                        const float distance = std::sqrt(static_cast<float>(ox * ox + oz * oz));
+                        const float profile = std::exp(
+                            -(distance * distance) / (2.0f * channelWidth * channelWidth));
+                        const float cutDepth = targetDepth * profile;
+                        underwaterCuts[sample] = std::max(underwaterCuts[sample], cutDepth);
+                    }
+                }
+                const auto next = flowField.receiver[current];
+                if (next == current || next >= heights.size()) break;
+                current = next;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < heights.size(); ++i) {
+        if (underwaterCuts[i] > 0.0f)
+            heights[i] = std::min(heights[i], seaLevel - underwaterCuts[i]);
+    }
+
     writeHeights(map, heights);
 }
 
@@ -3027,7 +3080,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.4";
+            document["generator_version"] = "1.9.5";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3089,7 +3142,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.4" ||
+                    candidate.at("generator_version") != "1.9.5" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
