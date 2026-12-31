@@ -1218,7 +1218,10 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     // threshold, not a change to generated terrain elevation.
     // The sand band is measured upward from the water datum. Without the sea-level offset,
     // small maps (where cellSize is 1 m) never enter the sandy elevation range.
-    const float shorelineElevation = seaLevel + 1.5f * verticalScaleMeters(map);
+    // Keep a useful minimum sandy band on small maps while allowing it to
+    // scale with island relief on larger maps.
+    const float shorelineBandHeight = std::max(3.0f, 1.5f * verticalScaleMeters(map));
+    const float shorelineElevation = seaLevel + shorelineBandHeight;
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
@@ -1251,8 +1254,11 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
                 const float shoreBlend = std::clamp(
                     (shorelineElevation - elevation) / (shorelineElevation - seaLevel), 0.0f, 0.95f);
                 color = glm::mix(color, shore, shoreBlend);
-            } else if (elevation > 13.0f * verticalScaleMeters(map)) {
-                const float alpineBlend = std::clamp((elevation - 13.0f * verticalScaleMeters(map)) / (9.0f * verticalScaleMeters(map)), 0.0f, 0.58f);
+            } else if (elevation > seaLevel + 13.0f * verticalScaleMeters(map)) {
+                const float alpineBlend = std::clamp(
+                    (elevation - (seaLevel + 13.0f * verticalScaleMeters(map))) /
+                        (9.0f * verticalScaleMeters(map)),
+                    0.0f, 0.58f);
                 color = glm::mix(color, highRock, alpineBlend);
             }
 
@@ -2700,7 +2706,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.8";
+            document["generator_version"] = "1.8.9";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2762,7 +2768,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.8.8" ||
+                    candidate.at("generator_version") != "1.8.9" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
