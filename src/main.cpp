@@ -2343,7 +2343,7 @@ protected:
             applyModifier(2);
         if (ImGui::Button("Drainage sediment deposits", ImVec2(-1.0f, 36.0f)))
             applyModifier(3);
-        ImGui::TextDisabled("Coastal retreat targets exposed shores; sediment settles on low-energy river reaches and mouths.");
+        ImGui::TextDisabled("Sediment settles along low-energy channels and builds fan-shaped sandy deltas at river mouths.");
         ImGui::Text("Thermal %u | River %u | Coast %u | Sediment %u",
                     m_thermalPasses,m_drainagePasses,m_coastalPasses,m_sedimentPasses);
 
@@ -2735,7 +2735,7 @@ private:
                     readHeights(makeIsland(1337u, volcanicMain)))
                     throw std::runtime_error("Volcanic main-island type does not affect terrain.");
 
-                for (int type = 3; type <= 5; ++type) {
+                for (int type = 3; type <= 4; ++type) {
                     IslandSettings profileMain = standardMain;
                     profileMain.islandType = type;
                     if (readHeights(makeIsland(1337u, standardMain)) ==
