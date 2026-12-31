@@ -1408,11 +1408,10 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                 }
             }
 
-            // Build a broad, tapered mouth bar in the river's downstream
-            // direction. The old lateral-only treatment could raise the banks
-            // but barely moved the coastline. This lobe converts a contiguous
-            // swath of adjacent ocean samples into low coastal land, widening
-            // gradually as sediment leaves the channel.
+            // Build a rounded, shallow mouth bar. Avoid the narrow wedge
+            // profile: at this grid resolution its hard sides create large
+            // triangular facets. A smooth elliptical footprint and eased
+            // height profile blend the deposit into the surrounding seabed.
             const int mouthX = static_cast<int>(mouth % kSamples);
             const int mouthZ = static_cast<int>(mouth / kSamples);
             const int outletX = static_cast<int>(outlet % kSamples);
@@ -1426,9 +1425,10 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                 const float forwardZ = directionZ / directionLength;
                 const float sideX = -forwardZ;
                 const float sideZ = forwardX;
-                constexpr float lobeLength = 4.5f; // source samples
-                for (int oz = -4; oz <= 4; ++oz) {
-                    for (int ox = -4; ox <= 4; ++ox) {
+                constexpr float lobeLength = 4.5f;
+                constexpr float lobeWidth = 3.25f;
+                for (int oz = -4; oz <= 6; ++oz) {
+                    for (int ox = -6; ox <= 6; ++ox) {
                         const int nx = mouthX + ox;
                         const int nz = mouthZ + oz;
                         if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
@@ -1437,18 +1437,20 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                         if (!flow.ocean[target]) continue;
                         const float forward = static_cast<float>(ox) * forwardX +
                                                static_cast<float>(oz) * forwardZ;
-                        const float lateral = std::abs(
-                            static_cast<float>(ox) * sideX +
-                            static_cast<float>(oz) * sideZ);
-                        if (forward < 0.5f || forward > lobeLength) continue;
-                        const float width = 0.75f + 0.52f * forward;
-                        if (lateral > width) continue;
-                        const float forwardFade = 1.0f - forward / (lobeLength + 0.5f);
-                        const float lateralFade = 1.0f - lateral / (width + 0.65f);
-                        const float shoreRise = verticalScale * 0.085f *
-                            forwardFade * lateralFade;
+                        const float lateral = static_cast<float>(ox) * sideX +
+                                              static_cast<float>(oz) * sideZ;
+                        if (forward < 0.0f) continue;
+                        const float normalizedForward = forward / lobeLength;
+                        const float normalizedLateral = lateral / lobeWidth;
+                        const float radius = std::sqrt(
+                            normalizedForward * normalizedForward +
+                            normalizedLateral * normalizedLateral);
+                        if (radius >= 1.0f) continue;
+                        const float profile = 1.0f - radius * radius;
+                        const float shoreRise = verticalScale * 0.055f *
+                                                profile * profile;
                         landExpansion[target] = std::max(
-                            landExpansion[target], std::max(0.015f, shoreRise));
+                            landExpansion[target], std::max(0.001f, shoreRise));
                     }
                 }
             }
