@@ -2547,6 +2547,21 @@ private:
                 if (readHeights(makeIsland(1337u, smallMain)) ==
                     readHeights(makeIsland(1337u, largeMain)))
                     throw std::runtime_error("Main-island size does not affect terrain.");
+
+                IslandSettings standardMain{};
+                standardMain.satelliteCount = 0;
+                IslandSettings volcanicMain = standardMain;
+                volcanicMain.islandType = 2;
+                if (readHeights(makeIsland(1337u, standardMain)) ==
+                    readHeights(makeIsland(1337u, volcanicMain)))
+                    throw std::runtime_error("Volcanic main-island type does not affect terrain.");
+
+                IslandSettings standardSatellites{};
+                IslandSettings volcanicSatellites = standardSatellites;
+                volcanicSatellites.satelliteType = 3;
+                if (readHeights(makeIsland(1337u, standardSatellites)) ==
+                    readHeights(makeIsland(1337u, volcanicSatellites)))
+                    throw std::runtime_error("Volcanic satellite type does not affect terrain.");
             }
 
             // Vertical relief scales with horizontal island scale. After
