@@ -1832,7 +1832,9 @@ protected:
                 const glm::vec3 rayDirection = glm::normalize(cameraForward);
                 m_hasProbeAttempt = true;
                 m_probeHit = false;
-                m_probeMarkerPosition = rayOrigin;
+                // Keep a visible red NO HIT marker at the click's screen position
+                // when the ray does not cross the terrain mesh.
+                m_probeMarkerPosition = rayOrigin + rayDirection * m_camera.projection.farPlane;
 
                 Entity terrain = terrainEntity();
                 if (terrain.valid() && terrain.has<TerrainComponent>()) {
