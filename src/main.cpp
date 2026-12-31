@@ -992,7 +992,6 @@ void applyCoastalErosion(world::Heightmap& map) {
     const auto heights = readHeights(map);
     const auto flow = computeFlowField(map);
     auto result = heights;
-    constexpr float seaLevel = kSeaLevelMeters;
     constexpr int reach = 3;
     for (int z = 1; z < kSamples - 1; ++z) {
         for (int x = 1; x < kSamples - 1; ++x) {
@@ -2389,6 +2388,22 @@ private:
                 if (readHeights(makeIsland(1337u, smallMain)) ==
                     readHeights(makeIsland(1337u, largeMain)))
                     throw std::runtime_error("Main-island size does not affect terrain.");
+            }
+
+            // Horizontal world size must not change the generated vertical
+            // profile. With satellites disabled, identical seeds and settings
+            // produce identical metre elevations at every supported footprint.
+            for (const int islandType : {0, 1}) {
+                IslandSettings compact{};
+                compact.worldSizeMeters = 128.0f;
+                compact.satelliteCount = 0;
+                compact.islandType = islandType;
+                IslandSettings expansive = compact;
+                expansive.worldSizeMeters = 4096.0f;
+                if (readHeights(makeIsland(42u, compact)) !=
+                    readHeights(makeIsland(42u, expansive)))
+                    throw std::runtime_error(
+                        "Changing world size altered the physical elevation profile.");
             }
 
             for (const float scale : scales) {
