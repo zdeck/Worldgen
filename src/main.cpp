@@ -792,6 +792,70 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
         }
     }
 
+    // Extend the terrain mesh below the waterline instead of leaving a vertical
+    // cut at the coastline. Every ocean sample is lowered by its horizontal
+    // distance to the nearest land sample: a 1:1 (45-degree) underwater skirt.
+    // This is mesh geometry only; bathymetry remains its separate depth field.
+    {
+        const int width = map.cellsX() + 1;
+        const int height = map.cellsZ() + 1;
+        const std::size_t count = static_cast<std::size_t>(width * height);
+        const float sea = seaLevelMeters(map);
+        std::vector<float> shoreDistance(count, std::numeric_limits<float>::infinity());
+        using ShoreNode = std::pair<float, std::size_t>;
+        std::priority_queue<ShoreNode, std::vector<ShoreNode>, std::greater<ShoreNode>> frontier;
+        const auto indexOf = [width](int x, int z) {
+            return static_cast<std::size_t>(z * width + x);
+        };
+        const auto isLand = [&map, sea](int x, int z) {
+            return map.sample(x, z) > sea;
+        };
+
+        for (int z = 0; z < height; ++z) {
+            for (int x = 0; x < width; ++x) {
+                if (!isLand(x, z)) continue;
+                const auto index = indexOf(x, z);
+                shoreDistance[index] = 0.0f;
+                frontier.emplace(0.0f, index);
+            }
+        }
+
+        while (!frontier.empty()) {
+            const auto [distance, index] = frontier.top();
+            frontier.pop();
+            if (distance != shoreDistance[index]) continue;
+            const int x = static_cast<int>(index % static_cast<std::size_t>(width));
+            const int z = static_cast<int>(index / static_cast<std::size_t>(width));
+            for (int oz = -1; oz <= 1; ++oz) {
+                for (int ox = -1; ox <= 1; ++ox) {
+                    if (!(ox || oz)) continue;
+                    const int nx = x + ox;
+                    const int nz = z + oz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height ||
+                        isLand(nx, nz)) continue;
+                    const float step = map.cellSize() *
+                        ((ox && oz) ? 1.41421356f : 1.0f);
+                    const auto next = indexOf(nx, nz);
+                    const float candidate = distance + step;
+                    if (candidate < shoreDistance[next]) {
+                        shoreDistance[next] = candidate;
+                        frontier.emplace(candidate, next);
+                    }
+                }
+            }
+        }
+
+        for (int z = 0; z < height; ++z) {
+            for (int x = 0; x < width; ++x) {
+                if (isLand(x, z)) continue;
+                const auto index = indexOf(x, z);
+                const float distance = std::isfinite(shoreDistance[index])
+                    ? shoreDistance[index] : 0.0f;
+                map.setSample(x, z, sea - distance);
+            }
+        }
+    }
+
     return map;
 }
 
