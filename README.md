@@ -2,12 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.9.9 — river-mouth coastal bars
+## Current version: 1.9.10 — softened river-mouth deposits
 
-- Shapes outlet sediment as a broad, tapered bar extending downstream from qualifying river mouths, converting a contiguous area of adjacent ocean samples into low coastal land.
+- Replaces the narrow wedge-shaped outlet deposit with a rounded, shallow elliptical bar and eased height profile to reduce large triangular terrain facets.
 - Retains smaller deposits along existing river banks, then rebuilds the underwater skirt around the expanded shoreline using the configured slope.
 - Keeps deposition localized to the outlet rather than scattering sediment inland or creating disconnected offshore deposits.
-- River carving remains unchanged from 1.9.8 and is not part of this deposit adjustment.
+- River carving remains unchanged; this update only adjusts sediment-deposit geometry.
 
 ## Previous version: 1.8.6 — 1:1 submerged coastal skirt
 
