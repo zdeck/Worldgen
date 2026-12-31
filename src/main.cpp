@@ -1216,7 +1216,9 @@ std::vector<std::uint8_t> makeSlopeTexture(const world::Heightmap& map) {
     // Keep the sandy coastal band visible across the full low-gradient
     // beach, including the low atoll plateau. This is a diagnostic material
     // threshold, not a change to generated terrain elevation.
-    const float shorelineElevation = 1.5f * verticalScaleMeters(map);
+    // The sand band is measured upward from the water datum. Without the sea-level offset,
+    // small maps (where cellSize is 1 m) never enter the sandy elevation range.
+    const float shorelineElevation = seaLevel + 1.5f * verticalScaleMeters(map);
 
     for (int z = 0; z < height; ++z) {
         for (int x = 0; x < width; ++x) {
@@ -2698,7 +2700,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.7";
+            document["generator_version"] = "1.8.8";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -2760,7 +2762,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.8.7" ||
+                    candidate.at("generator_version") != "1.8.8" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
