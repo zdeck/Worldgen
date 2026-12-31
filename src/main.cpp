@@ -32,11 +32,15 @@ using namespace crease::scene;
 using json = nlohmann::json;
 
 constexpr int kSamples = 129;
-// Preserve the established 4 km terrain profile at every horizontal world size.
-// The source grid remains 129 samples; this reference spacing is used only for
-// vertical terrain dimensions and sea-level classification.
-constexpr float kVerticalReferenceCellSizeMeters = 32.0f;
-constexpr float kSeaLevelMeters = 0.35f * kVerticalReferenceCellSizeMeters;
+// Vertical landform dimensions follow the map's physical island scale.
+// Ocean-floor depth is generated separately in metres and is not multiplied
+// by cell size.
+float verticalScaleMeters(const world::Heightmap& map) {
+    return map.cellSize();
+}
+float seaLevelMeters(const world::Heightmap& map) {
+    return 0.35f * verticalScaleMeters(map);
+}
 
 struct IslandSettings {
     float landmassSize = 0.62f;
@@ -112,7 +116,7 @@ glm::vec3 biomeColor(Biome biome) {
 std::vector<std::uint8_t> makeBiomeTextureReference(
     const world::Heightmap& map, const ClimateField& climate) {
     constexpr int scale = 4;
-    const float seaLevel = kSeaLevelMeters;
+    const float seaLevel = seaLevelMeters(map);
     constexpr float kTransitionRadius = 1.25f; // source samples (40 m)
     const int gridWidth = map.cellsX() + 1;
     const int width = map.cellsX() * scale + 1;
@@ -776,7 +780,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     0.72f + broad * 0.16f +
                     detail * (0.07f * settings.surfaceRoughness));
             }
-            const float elevation = mask * terrainHeight * kVerticalReferenceCellSizeMeters;
+            const float elevation = mask * terrainHeight * verticalScaleMeters(map);
             map.setSample(x, z, elevation);
         }
     }
@@ -2390,9 +2394,9 @@ private:
                     throw std::runtime_error("Main-island size does not affect terrain.");
             }
 
-            // Horizontal world size must not change the generated vertical
-            // profile. With satellites disabled, identical seeds and settings
-            // produce identical metre elevations at every supported footprint.
+            // Vertical relief scales with horizontal island scale. After
+            // dividing by cell size, the same seed and settings must retain
+            // the same normalized profile at the smallest and largest maps.
             for (const int islandType : {0, 1}) {
                 IslandSettings compact{};
                 compact.worldSizeMeters = 128.0f;
@@ -2400,10 +2404,17 @@ private:
                 compact.islandType = islandType;
                 IslandSettings expansive = compact;
                 expansive.worldSizeMeters = 4096.0f;
-                if (readHeights(makeIsland(42u, compact)) !=
-                    readHeights(makeIsland(42u, expansive)))
-                    throw std::runtime_error(
-                        "Changing world size altered the physical elevation profile.");
+                const auto compactMap = makeIsland(42u, compact);
+                const auto expansiveMap = makeIsland(42u, expansive);
+                const auto compactHeights = readHeights(compactMap);
+                const auto expansiveHeights = readHeights(expansiveMap);
+                for (std::size_t i = 0; i < compactHeights.size(); ++i) {
+                    const float compactNormalized = compactHeights[i] / compactMap.cellSize();
+                    const float expansiveNormalized = expansiveHeights[i] / expansiveMap.cellSize();
+                    if (std::abs(compactNormalized - expansiveNormalized) > 0.0001f)
+                        throw std::runtime_error(
+                            "Vertical relief did not scale proportionally with world size.");
+                }
             }
 
             for (const float scale : scales) {
@@ -2605,7 +2616,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.2";
+            document["generator_version"] = "1.8.3";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
