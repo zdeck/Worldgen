@@ -1414,7 +1414,7 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
     writeHeights(map, heights);
 }
 
-void applyDrainageErosion(world::Heightmap& map) {
+void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f) {
     auto heights = readHeights(map);
     const auto flowField = computeFlowField(map);
     constexpr float kChannelThreshold = 18.0f;
@@ -1481,64 +1481,89 @@ void applyDrainageErosion(world::Heightmap& map) {
             heights[index] -= strongestCut;
         }
     }
-    // Carry each substantial river outlet into the sea along the final
-    // land-channel bearing. Ocean receivers are not a reliable continuation:
-    // their bathymetric flow can terminate or turn sideways after a modifier
-    // pass. Extending the last D8 land segment preserves the original outlet.
-    const float seaLevel = seaLevelMeters(map);
-    std::vector<float> underwaterCuts(heights.size(), 0.0f);
-    for (int z = 1; z < kSamples - 1; ++z) {
-        for (int x = 1; x < kSamples - 1; ++x) {
-            const auto mouth = static_cast<std::size_t>(z * kSamples + x);
-            if (flowField.ocean[mouth] ||
-                flowField.streamAccumulation[mouth] < kValleyThreshold)
-                continue;
-            const auto outlet = flowField.receiver[mouth];
-            if (outlet >= heights.size() || !flowField.ocean[outlet]) continue;
+    // Smooth only the incised channel bed, retaining its longitudinal grade.
+    // This removes isolated one-sample pits without flattening the wider valley.
+    {
+        const auto carved = heights;
+        for (int z = 1; z < kSamples - 1; ++z) {
+            for (int x = 1; x < kSamples - 1; ++x) {
+                const auto index = static_cast<std::size_t>(z * kSamples + x);
+                if (flowField.ocean[index] ||
+                    flowField.streamAccumulation[index] < kChannelThreshold) continue;
+                float weighted = carved[index] * 4.0f;
+                float totalWeight = 4.0f;
+                for (int oz = -1; oz <= 1; ++oz) {
+                    for (int ox = -1; ox <= 1; ++ox) {
+                        if (ox == 0 && oz == 0) continue;
+                        const auto neighbor = static_cast<std::size_t>(
+                            (z + oz) * kSamples + x + ox);
+                        if (flowField.ocean[neighbor]) continue;
+                        const float weight = (ox == 0 || oz == 0) ? 1.0f : 0.5f;
+                        weighted += carved[neighbor] * weight;
+                        totalWeight += weight;
+                    }
+                }
+                heights[index] = std::lerp(carved[index], weighted / totalWeight, 0.28f);
+            }
+        }
+    }
 
-            const int dirX = static_cast<int>(outlet % kSamples) - x;
-            const int dirZ = static_cast<int>(outlet / kSamples) - z;
-            if (dirX == 0 && dirZ == 0) continue;
-            const float discharge = std::log2(std::max(
-                flowField.streamAccumulation[mouth] / kValleyThreshold, 1.0f));
-            const float channelWidth = 0.8f + 0.12f * std::min(discharge, 3.0f);
-            const int maxLength = 5 + static_cast<int>(std::min(discharge * 2.0f, 6.0f));
-            for (int step = 1; step <= maxLength; ++step) {
-                const int cx = x + dirX * step;
-                const int cz = z + dirZ * step;
-                if (cx < 0 || cz < 0 || cx >= kSamples || cz >= kSamples) break;
-                const auto center = static_cast<std::size_t>(cz * kSamples + cx);
-                if (!flowField.ocean[center]) break;
-                // Ease the channel down from the shoreline over five
-                // samples instead of dropping to full depth immediately.
-                const float rampT = std::clamp(static_cast<float>(step) / 5.0f, 0.0f, 1.0f);
-                const float depthRamp = rampT * rampT * (3.0f - 2.0f * rampT);
-                const float offshoreT = std::clamp(
-                    static_cast<float>(step - 5) /
-                        static_cast<float>(std::max(1, maxLength - 5)), 0.0f, 1.0f);
-                const float longitudinalFade = 1.0f - 0.45f * offshoreT;
-                const float targetDepth = 2.0f * depthRamp * longitudinalFade;
-                for (int oz = -2; oz <= 2; ++oz) {
-                    for (int ox = -2; ox <= 2; ++ox) {
-                        const int nx = cx + ox;
-                        const int nz = cz + oz;
-                        if (nx < 0 || nz < 0 || nx >= kSamples || nz >= kSamples)
-                            continue;
-                        const auto sample = static_cast<std::size_t>(nz * kSamples + nx);
-                        if (!flowField.ocean[sample]) continue;
-                        const float distance = std::sqrt(static_cast<float>(ox * ox + oz * oz));
-                        const float profile = std::exp(
-                            -(distance * distance) / (2.0f * channelWidth * channelWidth));
-                        underwaterCuts[sample] = std::max(
-                            underwaterCuts[sample], targetDepth * profile);
+    // Rebuild the underwater skirt from the post-carving shoreline. Reusing
+    // the same distance-field rule as initial generation prevents the old
+    // shoreline profile from remaining underneath newly cut river banks.
+    {
+        const int width = map.cellsX() + 1;
+        const int height = map.cellsZ() + 1;
+        const std::size_t count = heights.size();
+        std::vector<float> shoreDistance(count, std::numeric_limits<float>::infinity());
+        using ShoreNode = std::pair<float, std::size_t>;
+        std::priority_queue<ShoreNode, std::vector<ShoreNode>, std::greater<ShoreNode>> frontier;
+        const auto indexOf = [width](int x, int z) {
+            return static_cast<std::size_t>(z * width + x);
+        };
+        const auto isLand = [&](int x, int z) {
+            return heights[indexOf(x, z)] > seaLevel;
+        };
+        for (int z = 0; z < height; ++z) {
+            for (int x = 0; x < width; ++x) {
+                if (!isLand(x, z)) continue;
+                const auto index = indexOf(x, z);
+                shoreDistance[index] = 0.0f;
+                frontier.emplace(0.0f, index);
+            }
+        }
+        while (!frontier.empty()) {
+            const auto [distance, index] = frontier.top();
+            frontier.pop();
+            if (distance != shoreDistance[index]) continue;
+            const int x = static_cast<int>(index % static_cast<std::size_t>(width));
+            const int z = static_cast<int>(index / static_cast<std::size_t>(width));
+            for (int oz = -1; oz <= 1; ++oz) {
+                for (int ox = -1; ox <= 1; ++ox) {
+                    if (!(ox || oz)) continue;
+                    const int nx = x + ox, nz = z + oz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height ||
+                        isLand(nx, nz)) continue;
+                    const float step = map.cellSize() *
+                        ((ox && oz) ? 1.41421356f : 1.0f);
+                    const auto next = indexOf(nx, nz);
+                    const float candidate = distance + step;
+                    if (candidate < shoreDistance[next]) {
+                        shoreDistance[next] = candidate;
+                        frontier.emplace(candidate, next);
                     }
                 }
             }
         }
-    }
-    for (std::size_t i = 0; i < heights.size(); ++i) {
-        if (underwaterCuts[i] > 0.0f)
-            heights[i] = std::min(heights[i], seaLevel - underwaterCuts[i]);
+        for (int z = 0; z < height; ++z) {
+            for (int x = 0; x < width; ++x) {
+                if (isLand(x, z)) continue;
+                const auto index = indexOf(x, z);
+                const float distance = std::isfinite(shoreDistance[index])
+                    ? shoreDistance[index] : 0.0f;
+                heights[index] = seaLevel - distance * skirtDropPerMeter;
+            }
+        }
     }
 
     writeHeights(map, heights);
@@ -2748,7 +2773,7 @@ private:
         if (!terrain.valid() || !terrain.has<TerrainComponent>()) return;
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
-        else if (modifier == 1) { applyDrainageErosion(heightmap); ++m_drainagePasses; }
+        else if (modifier == 1) { applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter); ++m_drainagePasses; }
         else if (modifier == 2) { applyCoastalErosion(heightmap); ++m_coastalPasses; }
         else if (modifier == 3) { applyDrainageSedimentDeposits(heightmap); ++m_sedimentPasses; }
         refreshMapTextures(terrain);
