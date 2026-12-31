@@ -3034,6 +3034,7 @@ private:
                             throw std::runtime_error("Outlet-bank deposition is not deterministic or produced invalid heights.");
                         std::size_t qualifyingMouths = 0;
                         std::size_t raisedBankSamples = 0;
+                        std::size_t newLandSamples = 0;
                         float maximumBankRise = 0.0f;
                         for (std::size_t i = 0; i < heights.size(); ++i) {
                             if (!flow.ocean[i] && flow.streamAccumulation[i] >= 24.0f &&
@@ -3046,13 +3047,14 @@ private:
                                     sedimentHeightsA[i] - heights[i]);
                             }
                             if (flow.ocean[i] &&
-                                sedimentHeightsA[i] > heights[i] + 0.0001f)
-                                throw std::runtime_error("Outlet-bank deposition unexpectedly raised the ocean floor.");
+                                heights[i] <= seaLevelMeters(firstMap) &&
+                                sedimentHeightsA[i] > seaLevelMeters(firstMap))
+                                ++newLandSamples;
                         }
                         if (qualifyingMouths > 0 &&
-                            (raisedBankSamples < 2 ||
+                            (raisedBankSamples < 2 || newLandSamples == 0 ||
                              maximumBankRise < firstMap.cellSize() * 0.01f))
-                            throw std::runtime_error("Qualifying river mouths did not produce visible landward bank expansion.");
+                            throw std::runtime_error("Qualifying river mouths did not produce bank widening and new coastal land.");
 
                         // Verify actual erosion behaviour, not just repeatability.
                         // Drainage may lower land and ocean cells, but must never
@@ -3212,7 +3214,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.7";
+            document["generator_version"] = "1.9.8";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3274,7 +3276,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.7" ||
+                    candidate.at("generator_version") != "1.9.8" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
