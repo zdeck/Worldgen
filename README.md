@@ -2,12 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.9.8 — river corridor and outlet shoreline rebuild
+## Current version: 1.9.9 — river-mouth coastal bars
 
-- Removes the narrow, fixed-depth submerged river trench. After river incision, the underwater skirt is rebuilt from the updated shoreline using the configured skirt slope.
-- Smooths isolated height variation along incised channel beds while retaining the wider valley and downstream grade.
-- Replaces land-only outlet deposits with tapered lateral bank expansion that can add low coastal land beside qualifying river mouths; the underwater skirt is rebuilt again around the new shoreline.
-- Keeps deposition focused on the final river reach rather than scattering sediment inland or forming offshore delta fans.
+- Shapes outlet sediment as a broad, tapered bar extending downstream from qualifying river mouths, converting a contiguous area of adjacent ocean samples into low coastal land.
+- Retains smaller deposits along existing river banks, then rebuilds the underwater skirt around the expanded shoreline using the configured slope.
+- Keeps deposition localized to the outlet rather than scattering sediment inland or creating disconnected offshore deposits.
+- River carving remains unchanged from 1.9.8 and is not part of this deposit adjustment.
 
 ## Previous version: 1.8.6 — 1:1 submerged coastal skirt
 
