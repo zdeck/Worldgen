@@ -2,10 +2,23 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.1 — rendered-surface elevation probe
+## Current version: 1.8.2 — scale-independent physical elevation
+
+- Decouples vertical terrain dimensions from horizontal map cell size. The established 4,096 m terrain profile is now used as the fixed physical-height reference at every supported world width.
+- Keeps the 11.2 m sea-level datum and the existing metre-based offshore bathymetry profile, including the 8 m nearshore shelf depth.
+- Applies the same vertical reference to atoll and low-island elevation, thermal talus, coastal erosion, river incision and valley depth, and sediment deposits.
+- Keeps horizontal footprint, sample spacing, bathymetry shore-distance calculations, and climate latitude span tied to actual world dimensions.
+- Adds deterministic validation that standard and atoll terrain retain identical physical elevations when generated at 128 m and 4,096 m widths with satellites disabled.
 
 - Replaces the probe's iterative bilinear-height intersection with nearest-hit ray intersection against the exact two triangles used by Crease's terrain mesh.
 - The probe now selects the first visible terrain surface along the camera ray, including steep slopes and ridge silhouettes, instead of potentially jumping through a ridge to terrain behind it.
+- Adds deterministic validation checks for flat ground, a steep plane, and first-hit selection on a ridge.
+- Leaves terrain generation, shoreline classification, ocean depth, and vertical scaling unchanged.
+
+## Previous version: 1.8.1 — rendered-surface elevation probe
+
+- Replaces the probe's iterative bilinear-height intersection with nearest-hit ray intersection against the exact two triangles used by Crease's terrain mesh.
+- The probe selects the first visible terrain surface along the camera ray, including steep slopes and ridge silhouettes, instead of potentially jumping through a ridge to terrain behind it.
 - Adds deterministic validation checks for flat ground, a steep plane, and first-hit selection on a ridge.
 - Leaves terrain generation, shoreline classification, ocean depth, and vertical scaling unchanged.
 
@@ -106,7 +119,7 @@ These checks run locally in the application; no CI or external build service is 
 - A dedicated bathymetry diagnostic view with depth colors and 250 m contour bands; terrain elevation remains unchanged.
 - Slope/elevation diagnostic coloring with explicit ocean, shoreline, lowland, and highland colors. Diagnostic textures are evaluated at 4x the heightmap sample density.
 - Orthographic camera with orbit, camera-relative keyboard pan and mouse pan, plus a live metre scale bar.
-- Configurable square world dimensions from 128 × 128 m to 4,096 × 4,096 m, with a fixed 129 × 129 heightmap. Sample spacing and vertical terrain scale adjust together.
+- Configurable square world dimensions from 128 × 128 m to 4,096 × 4,096 m, with a fixed 129 × 129 heightmap. Sample spacing adjusts with world width; physical vertical terrain dimensions remain fixed to the established 4,096 m reference profile.
 - Terrain overlay UV scale is recalculated on each generation so all diagnostic layers cover the full map at every island scale.
 - The Generate button reuses the entered seed; the R hotkey generates a new random seed.
 - Windward moisture traces the full upwind map extent, uses a scale-relative local uplift fetch, and retains more humidity inland to carry precipitation farther toward interior ridges.
