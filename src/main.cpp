@@ -626,6 +626,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             float dominantIslandCenterX = 0.0f;
             float dominantIslandCenterZ = 0.0f;
             float dominantIslandRadius = 1.0f;
+            std::uint32_t dominantIslandCoastSeed = seed;
             for (const auto& island : islands) {
                 const float ix = dx - island.x;
                 const float iz = dz - island.z;
@@ -734,6 +735,7 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     dominantIslandCenterX = island.x;
                     dominantIslandCenterZ = island.z;
                     dominantIslandRadius = island.radius;
+                    dominantIslandCoastSeed = island.coastSeed;
                 }
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
@@ -830,13 +832,13 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 const float glacialRadius = std::sqrt(gx * gx + gz * gz) /
                     std::max(dominantIslandRadius, 0.001f);
                 const int fjordCount = 3 +
-                    static_cast<int>(mixBits(seed ^ 0x51ed270bu) % 3u);
+                    static_cast<int>(mixBits(dominantIslandCoastSeed ^ 0x51ed270bu) % 3u);
                 float valleyField = 0.0f;
                 for (int fjord = 0; fjord < fjordCount; ++fjord) {
                     const std::uint32_t fjordSalt =
                         0x9e3779b9u * static_cast<std::uint32_t>(fjord + 1);
                     const float fjordAngle =
-                        static_cast<float>(mixBits(seed ^ fjordSalt) & 0x00ffffffu) /
+                        static_cast<float>(mixBits(dominantIslandCoastSeed ^ fjordSalt) & 0x00ffffffu) /
                         16777215.0f * 6.2831853f;
                     const float along = gx * std::cos(fjordAngle) +
                                         gz * std::sin(fjordAngle);
