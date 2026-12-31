@@ -2890,10 +2890,8 @@ private:
         auto& heightmap = terrain.get<TerrainComponent>().heightmap;
         if (modifier == 0) { applyThermalErosion(heightmap); ++m_thermalPasses; }
         else if (modifier == 1) {
-            // Establish the outlet banks first, then carve the river through
-            // their center. The drainage-erosion action must not itself add
-            // land after its carving work is complete.
-            applyDrainageSedimentDeposits(heightmap, m_settings.underwaterSkirtDropPerMeter);
+            // Drainage carving only incises and smooths existing river channels.
+            // Coastal land expansion is handled separately by the sediment action.
             applyDrainageErosion(heightmap, m_settings.underwaterSkirtDropPerMeter);
             ++m_drainagePasses;
         }
