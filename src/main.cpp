@@ -1401,16 +1401,54 @@ void applyDrainageSedimentDeposits(world::Heightmap& map, float skirtDropPerMete
                         const auto target = static_cast<std::size_t>(nz * kSamples + nx);
                         const float lateralFade = lateral == 1 ? 1.0f : 0.45f;
                         const float rise = bankRise * segmentFade * lateralFade;
-                        if (flow.ocean[target]) {
-                            // Extend the outlet bank laterally into shallow water.
-                            // A tapered profile creates new low coastal land rather
-                            // than a raised wall or an offshore sediment fan.
-                            const float shoreRise = verticalScale *
-                                (lateral == 1 ? 0.075f : 0.025f) * segmentFade;
-                            landExpansion[target] = std::max(landExpansion[target], shoreRise);
-                        } else if (heights[target] > seaLevelMeters(map)) {
+                        if (!flow.ocean[target] && heights[target] > seaLevelMeters(map)) {
                             bankDeposits[target] = std::max(bankDeposits[target], rise);
                         }
+                    }
+                }
+            }
+
+            // Build a broad, tapered mouth bar in the river's downstream
+            // direction. The old lateral-only treatment could raise the banks
+            // but barely moved the coastline. This lobe converts a contiguous
+            // swath of adjacent ocean samples into low coastal land, widening
+            // gradually as sediment leaves the channel.
+            const int mouthX = static_cast<int>(mouth % kSamples);
+            const int mouthZ = static_cast<int>(mouth / kSamples);
+            const int outletX = static_cast<int>(outlet % kSamples);
+            const int outletZ = static_cast<int>(outlet / kSamples);
+            const float directionX = static_cast<float>(outletX - mouthX);
+            const float directionZ = static_cast<float>(outletZ - mouthZ);
+            const float directionLength = std::sqrt(
+                directionX * directionX + directionZ * directionZ);
+            if (directionLength > 0.5f) {
+                const float forwardX = directionX / directionLength;
+                const float forwardZ = directionZ / directionLength;
+                const float sideX = -forwardZ;
+                const float sideZ = forwardX;
+                constexpr float lobeLength = 4.5f; // source samples
+                for (int oz = -4; oz <= 4; ++oz) {
+                    for (int ox = -4; ox <= 4; ++ox) {
+                        const int nx = mouthX + ox;
+                        const int nz = mouthZ + oz;
+                        if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
+                            continue;
+                        const auto target = static_cast<std::size_t>(nz * kSamples + nx);
+                        if (!flow.ocean[target]) continue;
+                        const float forward = static_cast<float>(ox) * forwardX +
+                                               static_cast<float>(oz) * forwardZ;
+                        const float lateral = std::abs(
+                            static_cast<float>(ox) * sideX +
+                            static_cast<float>(oz) * sideZ);
+                        if (forward < 0.5f || forward > lobeLength) continue;
+                        const float width = 0.75f + 0.52f * forward;
+                        if (lateral > width) continue;
+                        const float forwardFade = 1.0f - forward / (lobeLength + 0.5f);
+                        const float lateralFade = 1.0f - lateral / (width + 0.65f);
+                        const float shoreRise = verticalScale * 0.085f *
+                            forwardFade * lateralFade;
+                        landExpansion[target] = std::max(
+                            landExpansion[target], std::max(0.015f, shoreRise));
                     }
                 }
             }
@@ -3204,7 +3242,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.8";
+            document["generator_version"] = "1.9.9";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3266,7 +3304,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.8" ||
+                    candidate.at("generator_version") != "1.9.9" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
