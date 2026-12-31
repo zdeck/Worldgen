@@ -865,14 +865,23 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 }
                 const float glacialNoise = fractalNoise(
                     gx * 8.0f + 23.0f, gz * 8.0f - 17.0f, seed ^ 0x3c6ef372u);
-                const float ridgeNoise = std::abs(fractalNoise(
-                    gx * 3.2f - 11.0f, gz * 3.2f + 29.0f, seed ^ 0xa54ff53au));
+                const float mountainNoise = std::abs(fractalNoise(
+                    gx * 2.1f - 11.0f, gz * 2.1f + 29.0f, seed ^ 0xa54ff53au));
+                const float ridgeBase = fractalNoise(
+                    gx * 4.4f + 17.0f, gz * 4.4f - 31.0f, seed ^ 0x1b873593u);
+                const float glacialRidges = std::pow(
+                    std::max(0.0f, 1.0f - std::abs(ridgeBase)), 2.0f);
                 const float highlandCore = std::clamp(1.0f - glacialRadius * 0.72f,
                                                        0.0f, 1.0f);
+                // Glacial islands carry an elevated, irregular mountain mass,
+                // broken into long ridges and rounded uplands. The fjord cuts
+                // remain dominant valleys, but no longer leave a flat plateau
+                // between them.
                 terrainHeight = std::max(0.0f,
-                    1.55f + highlandCore * 1.05f + ridgeNoise * 1.15f +
-                    glacialNoise * 0.12f * settings.surfaceRoughness -
-                    valleyField * 1.65f);
+                    1.25f + highlandCore * 1.05f +
+                    mountainNoise * 2.05f + glacialRidges * 2.35f +
+                    glacialNoise * 0.38f * settings.surfaceRoughness -
+                    valleyField * 1.85f);
             } else if (dominantIslandType == 5 || dominantIslandType == 6) {
                 // Mesa and raised-coral islands share a raised plateau base;
                 // their erosion signatures differ below without duplicating
@@ -1332,17 +1341,19 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
             const float dirZ = static_cast<float>(oz) / directionLength;
             const float discharge = std::log2(std::max(
                 flow.streamAccumulation[mouth] / threshold, 1.0f));
-            const int reach = 2 + static_cast<int>(std::clamp(discharge * 0.8f, 0.0f, 4.0f));
-            const float fanWidth = 0.45f + std::min(2.2f, discharge * 0.45f);
+            // Scale the fan to the native sample spacing so it becomes a
+            // visible coastline-forming landform rather than a sub-cell bump.
+            const int reach = 6 + static_cast<int>(std::clamp(discharge * 2.0f, 0.0f, 8.0f));
+            const float fanWidth = 1.5f + std::min(6.0f, discharge * 1.15f);
             const float sedimentHeight = cellSize *
-                (0.10f + std::min(0.16f, discharge * 0.025f));
+                (0.32f + std::min(0.58f, discharge * 0.12f));
 
             for (int step = 1; step <= reach; ++step) {
                 const float progress = static_cast<float>(step) /
                                        static_cast<float>(reach + 1);
                 const float centerX = static_cast<float>(x) + dirX * step;
                 const float centerZ = static_cast<float>(z) + dirZ * step;
-                const float halfWidth = fanWidth * progress + 0.35f;
+                const float halfWidth = fanWidth * (0.18f + 0.92f * progress) + 0.65f;
                 const int lateralLimit = static_cast<int>(std::ceil(halfWidth + 1.0f));
                 for (int lateral = -lateralLimit; lateral <= lateralLimit; ++lateral) {
                     const int nx = static_cast<int>(std::round(
@@ -1357,7 +1368,7 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
                     if (!flow.ocean[target] || heights[target] > seaLevel) continue;
                     const float lateralFade = 1.0f - lateralDistance /
                         std::max(halfWidth + 0.5f, 0.5f);
-                    const float offshoreFade = 1.0f - 0.55f * progress;
+                    const float offshoreFade = 1.0f - 0.42f * progress;
                     const float deposit = sedimentHeight *
                         std::max(0.0f, lateralFade) * offshoreFade;
                     deltaDeposits[target] = std::max(deltaDeposits[target], deposit);
@@ -2841,16 +2852,22 @@ private:
                             throw std::runtime_error("River-mouth delta deposition is not deterministic or produced invalid heights.");
                         std::size_t qualifyingMouths = 0;
                         std::size_t extendedOceanSamples = 0;
+                        float maximumDeltaRise = 0.0f;
                         for (std::size_t i = 0; i < heights.size(); ++i) {
                             if (!flow.ocean[i] && flow.streamAccumulation[i] >= 24.0f &&
                                 flow.receiver[i] < heights.size() && flow.ocean[flow.receiver[i]])
                                 ++qualifyingMouths;
                             if (flow.ocean[i] && heights[i] <= seaLevelMeters(firstMap) &&
-                                sedimentHeightsA[i] > seaLevelMeters(firstMap))
+                                sedimentHeightsA[i] > seaLevelMeters(firstMap)) {
                                 ++extendedOceanSamples;
+                                maximumDeltaRise = std::max(maximumDeltaRise,
+                                    sedimentHeightsA[i] - seaLevelMeters(firstMap));
+                            }
                         }
-                        if (qualifyingMouths > 0 && extendedOceanSamples == 0)
-                            throw std::runtime_error("Qualifying river mouths did not extend land into the ocean.");
+                        if (qualifyingMouths > 0 &&
+                            (extendedOceanSamples < 3 ||
+                             maximumDeltaRise < firstMap.cellSize() * 0.25f))
+                            throw std::runtime_error("Qualifying river mouths did not create a substantial, multi-sample delta.");
 
                         // Verify actual erosion behaviour, not just repeatability.
                         // Drainage may lower land and ocean cells, but must never
@@ -3010,7 +3027,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.9.3";
+            document["generator_version"] = "1.9.4";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
@@ -3072,7 +3089,7 @@ private:
             const auto validateDocument = [&](const json& candidate) {
                 if (candidate.at("format") != "worldgen-geography" ||
                     candidate.at("format_version") != 1 ||
-                    candidate.at("generator_version") != "1.9.3" ||
+                    candidate.at("generator_version") != "1.9.4" ||
                     candidate.at("seed").get<std::uint32_t>() != m_seed) return false;
                 const auto& grid = candidate.at("grid");
                 if (grid.at("width_samples").get<int>() != width ||
