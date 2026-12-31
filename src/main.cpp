@@ -339,8 +339,10 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
     const float chainAngle = random01(0x71c3a5d9u) * 6.2831853f;
     float mainCenterX = 0.0f;
     float mainCenterZ = 0.0f;
+    const int mainIslandShapeType = settings.islandType == 1 ? 2 :
+                                    (settings.islandType == 2 ? 3 : 0);
     islands.push_back({mainCenterX, mainCenterZ, mainRadius, 0.7f,
-                       mixBits(seed ^ 0x3c6ef372u), settings.islandType == 1 ? 2 : 0});
+                       mixBits(seed ^ 0x3c6ef372u), mainIslandShapeType});
 
     // Chain layout: start at a map corner and follow a bounded cubic Bezier
     // spline toward a far edge. The spline's control points stay inside the
@@ -618,6 +620,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
             float dominantRadial = 0.0f;
             float dominantCoastline = 1.0f;
             float dominantInnerRadius = 0.0f;
+            float dominantIslandCenterX = 0.0f;
+            float dominantIslandCenterZ = 0.0f;
+            float dominantIslandRadius = 1.0f;
             for (const auto& island : islands) {
                 const float ix = dx - island.x;
                 const float iz = dz - island.z;
@@ -696,6 +701,9 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                     dominantRadial = radial;
                     dominantCoastline = coastline;
                     dominantInnerRadius = innerRadius;
+                    dominantIslandCenterX = island.x;
+                    dominantIslandCenterZ = island.z;
+                    dominantIslandRadius = island.radius;
                 }
             }
             const float broad = fractalNoise(nx * 2.0f + 4.0f, nz * 2.0f - 2.0f, seed + 19u);
@@ -782,6 +790,60 @@ world::Heightmap makeIsland(std::uint32_t seed, const IslandSettings& settings) 
                 terrainHeight = std::max(0.0f,
                     0.72f + broad * 0.16f +
                     detail * (0.07f * settings.surfaceRoughness));
+            } else if (dominantIslandType == 3) {
+                // Volcanic islands use a dedicated caldera-and-spire profile
+                // rather than the ordinary mountain-range geology.
+                const float volcanicX = (dx - dominantIslandCenterX) /
+                                        std::max(dominantIslandRadius, 0.001f);
+                const float volcanicZ = (dz - dominantIslandCenterZ) /
+                                        std::max(dominantIslandRadius, 0.001f);
+                const float volcanicRadius = std::sqrt(
+                    volcanicX * volcanicX + volcanicZ * volcanicZ);
+                const float islandCore = std::clamp(1.0f - volcanicRadius, 0.0f, 1.0f);
+                const float broadVolcano = 0.28f +
+                    2.0f * std::pow(islandCore, 1.35f);
+
+                // A broken raised caldera rim surrounds a depressed crater.
+                const float rimNoise = fractalNoise(
+                    volcanicX * 5.0f + 17.0f, volcanicZ * 5.0f - 9.0f,
+                    seed ^ 0x6a09e667u);
+                const float rimRadius = 0.245f + rimNoise * 0.018f;
+                const float rimDistance = std::abs(volcanicRadius - rimRadius);
+                const float calderaRim = 1.65f * std::exp(
+                    -(rimDistance * rimDistance) / (2.0f * 0.035f * 0.035f));
+                const float craterBasin = volcanicRadius < 0.205f
+                    ? 1.05f * (1.0f - smooth(std::clamp(volcanicRadius / 0.205f,
+                                                        0.0f, 1.0f)))
+                    : 0.0f;
+
+                // Several narrow secondary vents create irregular volcanic
+                // spires around the main caldera instead of a single cone.
+                float spires = 0.0f;
+                constexpr int spireCount = 7;
+                for (int spire = 0; spire < spireCount; ++spire) {
+                    const float spireAngle = static_cast<float>(spire) *
+                        (6.2831853f / static_cast<float>(spireCount)) +
+                        static_cast<float>(mixBits(seed + static_cast<std::uint32_t>(spire) *
+                                                   0x9e3779b9u) & 0xffffu) /
+                            65535.0f * 0.32f;
+                    const float spireRadius = 0.39f +
+                        static_cast<float>(mixBits(seed ^ (0x85ebca6bu *
+                                                   static_cast<std::uint32_t>(spire + 1))) &
+                                           0xffffu) / 65535.0f * 0.16f;
+                    const float sx = volcanicX - std::cos(spireAngle) * spireRadius;
+                    const float sz = volcanicZ - std::sin(spireAngle) * spireRadius;
+                    const float width = 0.055f +
+                        static_cast<float>(spire % 3) * 0.008f;
+                    spires += (1.15f + 0.18f * static_cast<float>(spire % 3)) *
+                        std::exp(-(sx * sx + sz * sz) / (2.0f * width * width));
+                }
+
+                const float ruggedness = fractalNoise(
+                    volcanicX * 9.0f + 31.0f, volcanicZ * 9.0f - 23.0f,
+                    seed ^ 0xbb67ae85u);
+                terrainHeight = std::max(0.0f,
+                    broadVolcano + calderaRim + spires - craterBasin +
+                    ruggedness * 0.16f * settings.surfaceRoughness);
             }
             // Heightmap elevations use the same absolute datum as the water plane.
             // Keep the shoreline at sea level while scaling land relief with
@@ -2032,13 +2094,13 @@ protected:
         ImGui::TextDisabled("Smaller values produce a more compact main island");
 
         ImGui::Text("ISLAND TYPE");
-        const char* islandTypes[] = {"Standard island", "Lagoon / atoll"};
+        const char* islandTypes[] = {"Standard island", "Lagoon / atoll", "Volcanic"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##island_type", &m_settings.islandType,
                      islandTypes, IM_ARRAYSIZE(islandTypes));
-        ImGui::TextDisabled("Atolls have variable-width grassy rims and 1-3 lagoon entrances.");
+        ImGui::TextDisabled("Atolls have variable-width grassy rims; volcanic islands have calderas and steep spires.");
         ImGui::Text("SATELLITE ISLAND TYPE");
-        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll"};
+        const char* satelliteTypes[] = {"Standard", "Low island", "Lagoon / atoll", "Volcanic"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##satellite_type", &m_settings.satelliteType,
                      satelliteTypes, IM_ARRAYSIZE(satelliteTypes));
@@ -2483,7 +2545,7 @@ private:
             // Vertical relief scales with horizontal island scale. After
             // dividing by cell size, the same seed and settings must retain
             // the same normalized profile at the smallest and largest maps.
-            for (const int islandType : {0, 1}) {
+            for (const int islandType : {0, 1, 2}) {
                 IslandSettings compact{};
                 compact.worldSizeMeters = 128.0f;
                 compact.satelliteCount = 0;
@@ -2706,7 +2768,7 @@ private:
             json document;
             document["format"] = "worldgen-geography";
             document["format_version"] = 1;
-            document["generator_version"] = "1.8.9";
+            document["generator_version"] = "1.8.10";
             document["seed"] = m_seed;
             document["grid"] = {
                 {"width_samples", width},
