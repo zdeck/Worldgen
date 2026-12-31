@@ -2,7 +2,12 @@
 
 A standalone procedural geography generator built on Crease. Worldgen owns the generation algorithms and exports geographical data; games such as Caravel can consume that data without depending on this application.
 
-## Current version: 1.8.6 — 1:1 submerged coastal skirt
+## Current version: 1.9.6 — continuous river outlets and restrained deltas
+
+- Extends submerged river channels beyond their original ocean outlet along the final land-channel bearing, rather than following unstable ocean-floor D8 receivers.
+- Limits delta deposition to the strongest nearby outlet and uses shorter, narrower, lower-relief lobes to prevent overlapping triangular deposits.
+
+## Previous version: 1.8.6 — 1:1 submerged coastal skirt
 
 - Extends terrain mesh elevations below sea level from the nearest shoreline at a 1 m vertical drop per 1 m horizontal distance.
 - The underwater skirt continues across ocean and lagoon samples to the map edges, removing the abrupt vertical terrain cut at the shoreline.
