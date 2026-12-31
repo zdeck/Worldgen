@@ -1300,6 +1300,7 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
     constexpr float threshold = 24.0f;
     const float verticalScale = verticalScaleMeters(map);
     std::vector<float> bankDeposits(heights.size(), 0.0f);
+    std::vector<float> landExpansion(heights.size(), 0.0f);
 
     // Focus deposition at the outlet. Avoid scattered low-gradient deposits
     // and offshore fans; gently widen the banks beside the final river reach.
@@ -1398,19 +1399,84 @@ void applyDrainageSedimentDeposits(world::Heightmap& map) {
                         if (nx < 1 || nz < 1 || nx >= kSamples - 1 || nz >= kSamples - 1)
                             continue;
                         const auto target = static_cast<std::size_t>(nz * kSamples + nx);
-                        if (flow.ocean[target] || heights[target] <= seaLevelMeters(map))
-                            continue;
                         const float lateralFade = lateral == 1 ? 1.0f : 0.45f;
                         const float rise = bankRise * segmentFade * lateralFade;
-                        bankDeposits[target] = std::max(bankDeposits[target], rise);
+                        if (flow.ocean[target]) {
+                            // Extend the outlet bank laterally into shallow water.
+                            // A tapered profile creates new low coastal land rather
+                            // than a raised wall or an offshore sediment fan.
+                            const float shoreRise = verticalScale *
+                                (lateral == 1 ? 0.075f : 0.025f) * segmentFade;
+                            landExpansion[target] = std::max(landExpansion[target], shoreRise);
+                        } else if (heights[target] > seaLevelMeters(map)) {
+                            bankDeposits[target] = std::max(bankDeposits[target], rise);
+                        }
                     }
                 }
             }
         }
     }
 
-    for (std::size_t i = 0; i < heights.size(); ++i)
+    for (std::size_t i = 0; i < heights.size(); ++i) {
         heights[i] += bankDeposits[i];
+        if (landExpansion[i] > 0.0f)
+            heights[i] = std::max(heights[i], seaLevelMeters(map) + landExpansion[i]);
+    }
+
+    // Rebuild the skirt after adding outlet-bank land so the new shoreline
+    // transitions into the seabed with the configured underwater slope.
+    const int width = map.cellsX() + 1;
+    const int height = map.cellsZ() + 1;
+    std::vector<float> shoreDistance(heights.size(), std::numeric_limits<float>::infinity());
+    using ShoreNode = std::pair<float, std::size_t>;
+    std::priority_queue<ShoreNode, std::vector<ShoreNode>, std::greater<ShoreNode>> frontier;
+    const auto indexOf = [width](int x, int z) {
+        return static_cast<std::size_t>(z * width + x);
+    };
+    const auto isLand = [&](int x, int z) {
+        return heights[indexOf(x, z)] > seaLevelMeters(map);
+    };
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            if (!isLand(x, z)) continue;
+            const auto index = indexOf(x, z);
+            shoreDistance[index] = 0.0f;
+            frontier.emplace(0.0f, index);
+        }
+    }
+    while (!frontier.empty()) {
+        const auto [distance, index] = frontier.top();
+        frontier.pop();
+        if (distance != shoreDistance[index]) continue;
+        const int x = static_cast<int>(index % static_cast<std::size_t>(width));
+        const int z = static_cast<int>(index / static_cast<std::size_t>(width));
+        for (int oz = -1; oz <= 1; ++oz) {
+            for (int ox = -1; ox <= 1; ++ox) {
+                if (!(ox || oz)) continue;
+                const int nx = x + ox, nz = z + oz;
+                if (nx < 0 || nz < 0 || nx >= width || nz >= height ||
+                    isLand(nx, nz)) continue;
+                const float step = map.cellSize() *
+                    ((ox && oz) ? 1.41421356f : 1.0f);
+                const auto next = indexOf(nx, nz);
+                const float candidate = distance + step;
+                if (candidate < shoreDistance[next]) {
+                    shoreDistance[next] = candidate;
+                    frontier.emplace(candidate, next);
+                }
+            }
+        }
+    }
+    for (int z = 0; z < height; ++z) {
+        for (int x = 0; x < width; ++x) {
+            if (isLand(x, z)) continue;
+            const auto index = indexOf(x, z);
+            const float distance = std::isfinite(shoreDistance[index])
+                ? shoreDistance[index] : 0.0f;
+            heights[index] = seaLevelMeters(map) -
+                distance * 0.25f;
+        }
+    }
     writeHeights(map, heights);
 }
 
