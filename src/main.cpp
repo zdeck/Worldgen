@@ -1587,6 +1587,7 @@ void applyDrainageErosion(world::Heightmap& map, float skirtDropPerMeter = 0.25f
         const auto indexOf = [width](int x, int z) {
             return static_cast<std::size_t>(z * width + x);
         };
+        const float seaLevel = seaLevelMeters(map);
         const auto isLand = [&](int x, int z) {
             return heights[indexOf(x, z)] > seaLevel;
         };
